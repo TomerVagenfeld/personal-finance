@@ -11,11 +11,12 @@ PF.views.settings = function (root) {
 
   function fileCard() {
     const status = PF.persistence.hasHandle()
-      ? "הקובץ נשמר אוטומטית לדיסק בכל שינוי."
+      ? `הקובץ ${PF.persistence.currentName()} נשמר אוטומטית לדיסק בכל שינוי, ונפתח מחדש אוטומטית בכניסה הבאה.`
       : "אין קובץ מקושר לשמירה ישירה - השתמש בהורדה/העלאה כדי לגבות ולשחזר נתונים.";
     return h("div", { class: "card" }, [
       h("h2", {}, ["קובץ נתונים"]),
       h("p", {}, [status]),
+      h("p", { class: "sim-note" }, ["קובץ ברירת המחדל: ", h("bdi", { dir: "ltr" }, [PF.persistence.DEFAULT_PATH])]),
       h("div", { class: "row" }, [
         h("button", { class: "ghost", onclick: () => PF.persistence.downloadJson() }, ["הורד קובץ JSON"]),
         h("label", { class: "ghost", style: "text-align:center; cursor:pointer" }, [

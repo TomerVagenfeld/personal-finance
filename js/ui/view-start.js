@@ -4,18 +4,25 @@ PF.views = PF.views || {};
 
 PF.views.start = function (root) {
   const { h } = PF.ui;
-  const warn = PF.persistence.supportsFS ? null : h("p", { class: "empty-state" }, [
+  const P = PF.persistence;
+  const warn = P.supportsFS ? null : h("p", { class: "empty-state" }, [
     "הדפדפן שלך לא תומך בשמירה ישירה לקובץ. ניתן לעבוד עם הדף ולהשתמש ב\"ייבוא/ייצוא קובץ\" כדי לשמור ולטעון נתונים."
   ]);
+  const remembered = P.rememberedName();
+  const pathNote = h("p", { class: "sim-note" }, ["קובץ הנתונים: ", h("bdi", { dir: "ltr" }, [P.DEFAULT_PATH])]);
 
   const card = h("div", { class: "card" }, [
     h("h2", {}, ["ברוך הבא"]),
-    h("p", {}, ["בחר קובץ JSON קיים לפתיחה, או צור קובץ נתונים חדש. מומלץ לבחור מיקום בתוך תיקייה המסונכרנת עם Google Drive כדי לשמור גיבוי בענן."]),
+    remembered
+      ? h("p", {}, ["הדפדפן צריך את האישור שלך כדי לגשת שוב לקובץ הנתונים. לחיצה אחת:"])
+      : P.supportsFS ? h("p", {}, ["פתח את קובץ הנתונים מ-Google Drive. מעכשיו הוא ייפתח מכאן אוטומטית."]) : null,
+    P.supportsFS ? pathNote : null,
     warn,
     h("div", { class: "row" }, [
-      h("button", { class: "primary", onclick: onCreate }, ["צור קובץ נתונים חדש"]),
-      PF.persistence.supportsFS ? h("button", { class: "ghost", onclick: onOpen }, ["פתח קובץ קיים"]) : null,
-      !PF.persistence.supportsFS ? h("label", { class: "ghost", style: "cursor:pointer" }, [
+      remembered ? h("button", { class: "primary", onclick: onReopen }, [`פתח את ${remembered}`]) : null,
+      P.supportsFS ? h("button", { class: remembered ? "ghost" : "primary", onclick: onOpen }, [remembered ? "בחר קובץ אחר" : "בחר את הקובץ"]) : null,
+      h("button", { class: "ghost", onclick: onCreate }, ["צור קובץ נתונים חדש"]),
+      !P.supportsFS ? h("label", { class: "ghost", style: "cursor:pointer" }, [
         "טען קובץ (fallback)",
         h("input", { type: "file", accept: "application/json", style: "display:none", onchange: onUpload })
       ]) : null
@@ -23,9 +30,21 @@ PF.views.start = function (root) {
   ]);
   root.appendChild(card);
 
+  async function onReopen() {
+    try {
+      await P.reopenRemembered();
+      PF.ui.toast("הקובץ נטען בהצלחה");
+      PF.app.navigate("dashboard");
+    } catch (e) {
+      if (e.name === "AbortError") return;
+      PF.ui.toast("שגיאה: " + e.message);
+      PF.app.render();
+    }
+  }
+
   async function onCreate() {
     try {
-      await PF.persistence.createNew();
+      await P.createNew();
       PF.ui.toast("נוצר קובץ נתונים חדש");
       PF.app.navigate("dashboard");
     } catch (e) { if (e.name !== "AbortError") PF.ui.toast("שגיאה: " + e.message); }
@@ -33,7 +52,7 @@ PF.views.start = function (root) {
 
   async function onOpen() {
     try {
-      await PF.persistence.openExisting();
+      await P.openExisting();
       PF.ui.toast("הקובץ נטען בהצלחה");
       PF.app.navigate("dashboard");
     } catch (e) { if (e.name !== "AbortError") PF.ui.toast("שגיאה: " + e.message); }
@@ -42,7 +61,7 @@ PF.views.start = function (root) {
   function onUpload(ev) {
     const file = ev.target.files[0];
     if (!file) return;
-    PF.persistence.uploadJson(file).then(() => {
+    P.uploadJson(file).then(() => {
       PF.ui.toast("הקובץ נטען בהצלחה");
       PF.app.navigate("dashboard");
     });
