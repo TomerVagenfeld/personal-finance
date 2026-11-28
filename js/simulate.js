@@ -683,18 +683,52 @@ PF.simulate = (function () {
     return { months, timeline, firstProblem, monthMinLiquid, dailyTrace: trace, flows, minBank, minBankLo, minLiquid, bankId: bank.id, liquidIds };
   }
 
-  // Plain answers from a projection: a normal month's balance, how much can
-  // be spent now beyond the plan while staying above the safety buffer, and
-  // how long until the savings goal.
-  function answers(result) {
-    const { flows, dailyTrace, timeline } = result;
+  // What a normal month looks like, from the items themselves (not from the
+  // projected months, which also carry one-offs like the coming card bill):
+  //   - routine: every recurring line except the big irregular expenses,
+  //     with temporary payments (loan, installments) listed with their end;
+  //     a payment that ends within two months isn't part of "normal";
+  //   - irregular: the big-expenses average, kept apart — it's real money,
+  //     but much of it is yearly or per-semester, not monthly.
+  // Only money in and out of the counted accounts (`liquidIds`) counts.
+  function routineMonth(items, liquidIds) {
+    const liquid = new Set(liquidIds);
+    const effect = it => {
+      if (it.type === "income") return liquid.has(it.accountId) ? it.amount : 0;
+      if (it.type === "expense") return liquid.has(it.accountId) ? -it.amount : 0;
+      const from = liquid.has(it.fromAccountId), to = liquid.has(it.toAccountId);
+      return from && !to ? -it.amount : !from && to ? it.amount : 0;
+    };
+    const endOf = it => addMonths(it.month, it.durationMonths - 1);
+    const soon = addMonths(currentMonth(), 2);
+    const active = items.filter(it => it.included && it.amount && it.recurring !== false && it.kind !== "cardbill");
+    const endingSoon = it => it.kind !== "lumpy" && it.durationMonths && endOf(it) <= soon;
+    const regular = active.filter(it => it.kind !== "lumpy" && !endingSoon(it));
+    const irregularItems = active.filter(it => it.kind === "lumpy");
+    const income = round2(regular.reduce((s, it) => s + Math.max(0, effect(it)), 0));
+    const out = round2(-regular.reduce((s, it) => s + Math.min(0, effect(it)), 0));
+    const net = round2(income - out);
+    const temporary = regular.filter(it => it.durationMonths && effect(it))
+      .map(it => ({ label: it.label.replace(/ \(מתשלום.*\)$/, ""), amount: round2(-effect(it)), end: endOf(it) }))
+      .sort((a, b) => (a.end < b.end ? -1 : 1));
+    const irregular = round2(-irregularItems.reduce((s, it) => s + effect(it), 0));
+    return {
+      income, out, net, temporary,
+      afterTemporary: round2(net + temporary.reduce((s, t) => s + t.amount, 0)),
+      endingSoon: active.filter(endingSoon).map(it => ({ label: it.label.replace(/ \(מתשלום.*\)$/, ""), amount: it.amount, end: endOf(it) })),
+      irregular, irregularItems, withIrregular: round2(net - irregular)
+    };
+  }
+
+  // Plain answers from a projection: a normal month (routine, and with the
+  // big irregular expenses), how much can be spent now beyond the plan while
+  // staying above the safety buffer, and how long until the savings goal
+  // (at the pace that includes the irregular expenses, to be safe).
+  function answers(result, items) {
+    const { dailyTrace, timeline } = result;
     const set = settings();
-    // Full months only (the current one is partial).
-    const full = flows.slice(1);
-    const avg = k => (full.length ? round2(full.reduce((s, f) => s + f[k] + (f["custom" + k[0].toUpperCase() + k.slice(1)] || 0), 0) / full.length) : 0);
-    const oneOff = k => (full.length ? full.reduce((s, f) => s + f[k], 0) / full.length : 0);
-    const monthIn = round2(avg("income") - oneOff("oneOffIn")), monthOut = round2(avg("expense") + avg("transfer") - oneOff("oneOffOut"));
-    const monthNet = round2(monthIn - monthOut);
+    const routine = routineMonth(items || itemsFor(null), result.liquidIds);
+    const monthNet = routine.withIrregular;
     const now = dailyTrace[0].value;
     // Extra spending today lowers every later point by the same amount.
     const lowest = dailyTrace.reduce((m, p) => (p.value < m.value ? p : m), dailyTrace[0]);
@@ -707,13 +741,13 @@ PF.simulate = (function () {
       else if (monthNet <= 0) goal = { reached: false, months: null, gapPerMonth: round2(-monthNet) };
       else goal = { reached: false, months: Math.ceil((set.goal - now) / monthNet), end };
     }
-    return { monthIn, monthOut, monthNet, now, lowest, lowestLo, safeToSpend, goal, buffer: set.buffer };
+    return { routine, monthNet, now, lowest, lowestLo, safeToSpend, goal, buffer: set.buffer };
   }
 
   return {
     currentMonth, nextMonth, addMonths, addDays, daysBetween, daysInMonth, monthLabel, horizonMonths, monthDiff,
     itemAppliesInMonth, shortDate, isAdjustment, normPayee, catName,
-    analyzeHistory, cardBillEstimate, installmentPlans, currentBalances, projectTimeline, answers,
+    analyzeHistory, cardBillEstimate, installmentPlans, currentBalances, projectTimeline, answers, routineMonth,
     refresh, itemsFor, setField, resetItem, resetEstimates, state, save, prefs, savePrefs, loadPrefs,
     scenarios, scenarioById, activeScenario, setActiveScenario, addScenario, renameScenario, deleteScenario, addItem, removeItem,
     settings, setSetting,

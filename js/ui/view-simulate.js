@@ -310,7 +310,8 @@ PF.views.simulate = function (root) {
     const result = S.projectTimeline(items, horizon, ids);
     const baseline = S.projectTimeline(S.itemsFor(null), horizon, ids);
     const { months, timeline, firstProblem, monthMinLiquid, dailyTrace, flows, minBank, minBankLo } = result;
-    const A = S.answers(result);
+    const A = S.answers(result, items);
+    const R = A.routine;
     const set = S.settings();
     const last = timeline[timeline.length - 1];
     const viewName = active ? `עם "${active.name}"` : "בלי תרחיש";
@@ -320,12 +321,26 @@ PF.views.simulate = function (root) {
     const billRows = items.filter(i => i.kind === "cardbill" && i.included);
     const billTotal = billRows.reduce((s, i) => s + i.amount, 0);
     const grid = h("div", { class: "grid cols-3 kpi-grid" });
+    const monthShort = m => S.monthLabel(m).replace(/ 20(\d\d)$/, " $1");
+    const tempTotal = R.temporary.reduce((s, t) => s + t.amount, 0);
     grid.appendChild(tile(
-      "בחודש רגיל",
-      signed(A.monthNet),
-      [line("נכנס", money(A.monthIn)), line("יוצא (כולל העברות לחשבון המשותף)", money(A.monthOut)),
-        h("span", {}, [A.monthNet < 0 ? "יוצא יותר ממה שנכנס — ההפרש יורד מהיתרה כל חודש." : "נכנס יותר ממה שיוצא."])],
-      A.monthNet < 0
+      "חודש שגרתי (בלי הוצאות גדולות)",
+      signed(R.net),
+      [line("נכנס", money(R.income)), line("יוצא (כולל העברה לחשבון המשותף)", money(R.out)),
+        R.temporary.length ? line(`מזה תשלומים זמניים`, money(tempTotal)) : null,
+        R.temporary.length ? h("span", { class: "sim-note" }, [R.temporary.map(t => `${t.label} ${money(t.amount)} עד ${monthShort(t.end)}`).join(" · ")]) : null,
+        R.temporary.length ? line("כשכולם יסתיימו", signed(R.afterTemporary)) : null,
+        R.endingSoon.length ? h("span", { class: "sim-note" }, [`לא נספר (מסתיים בקרוב): ${R.endingSoon.map(t => `${t.label} ${money(t.amount)} ב${monthShort(t.end)}`).join(" · ")}`]) : null],
+      R.net < 0
+    ));
+    grid.appendChild(tile(
+      "הוצאות גדולות לא קבועות",
+      R.irregular ? `−${money(R.irregular)}` : money(0),
+      R.irregular
+        ? [line("חודש שגרתי כולל אותן", signed(R.withIrregular)),
+           h("span", { class: "sim-note" }, ["ממוצע לחודש של כל ההוצאות מעל ₪500 ב-90 הימים האחרונים. חלקן שנתיות או פעם בסמסטר (רישיון רכב, טיפול, שכר לימוד), אז בפועל זה כנראה פחות. אפשר לשנות את הסכום בשורה \"הוצאות גדולות\" למטה."])]
+        : h("span", {}, ["אין הוצאות גדולות ב-90 הימים האחרונים, או שהשורה כבויה."]),
+      R.withIrregular < 0
     ));
     grid.appendChild(tile(
       `הנקודה הנמוכה ב${shortAcc(bankAcc)}`,
@@ -361,8 +376,7 @@ PF.views.simulate = function (root) {
     if (!(set.goal > 0)) goalText = "הגדר יעד למטה כדי לראות מתי תגיע אליו.";
     else if (A.goal.reached) goalText = "כבר שם 🎉";
     else if (A.goal.months == null) goalText = `בקצב הנוכחי לא מתקרבים — צריך עוד ${money(A.goal.gapPerMonth)} בחודש רק כדי לא לרדת.`;
-    else goalText = `בעוד כ-${A.goal.months} חודשים (${S.monthLabel(S.addMonths(S.currentMonth(), A.goal.months))}), בקצב של ${signed(A.monthNet)} בחודש.`;
-    grid.appendChild(tile(set.goal > 0 ? `יעד: ${money(set.goal)} בסה"כ` : "יעד חיסכון", set.goal > 0 && A.goal && A.goal.months ? `${A.goal.months} חודשים` : "—", h("span", {}, [goalText])));
+    else goalText = `בעוד כ-${A.goal.months} חודשים (${S.monthLabel(S.addMonths(S.currentMonth(), A.goal.months))}), בקצב של ${signed(A.monthNet)} בחודש (כולל הוצאות גדולות).`;
 
     const bufferInput = h("input", { type: "number", min: "0", step: "100", value: set.buffer, style: "width:110px" });
     bufferInput.addEventListener("change", () => { S.setSetting("buffer", Math.max(0, Number(bufferInput.value) || 0)); renderResults(); });
@@ -374,7 +388,8 @@ PF.views.simulate = function (root) {
       grid,
       h("div", { class: "scenario-row", style: "border:none; padding-bottom:0" }, [
         h("span", {}, ["כרית ביטחון (לא לרדת מתחת):"]), bufferInput,
-        h("span", {}, ["יעד חיסכון בסה\"כ:"]), goalInput
+        h("span", {}, ["יעד חיסכון בסה\"כ:"]), goalInput,
+        h("span", { class: "sim-note", style: "font-size:13px; margin:0" }, [goalText])
       ])
     ]));
 
