@@ -35,10 +35,13 @@ PF.accounts = {
   // PF.cards.update()/js/ui/view-import.js). Real, declared data from the
   // card issuer, shown as its own figure rather than folded into any balance
   // math.
+  // A card's pendingAmount only describes the upcoming bill if it was read
+  // AFTER the last billing day — an older figure is a bill already paid.
   upcomingCardBill(accountId) {
     const data = PF.store.data;
+    const lastBilling = PF.accounts.lastCardBillingDate();
     const cardIds = new Set(data.transactions.filter(t => t.accountId === accountId && t.cardId).map(t => t.cardId));
-    const cards = data.cards.filter(c => cardIds.has(c.id) && c.pendingAmount);
+    const cards = data.cards.filter(c => cardIds.has(c.id) && c.pendingAmount && (c.pendingAsOf || "") >= lastBilling);
     if (!cards.length) return null;
     const total = Math.round(cards.reduce((s, c) => s + c.pendingAmount, 0) * 100) / 100;
     const asOf = cards.reduce((max, c) => (c.pendingAsOf && c.pendingAsOf > max ? c.pendingAsOf : max), "0000-00-00");
@@ -52,6 +55,12 @@ PF.accounts = {
     const [y, m, d] = today.split("-").map(Number);
     const month = d < PF.CARD_BILLING_DAY ? `${y}-${String(m).padStart(2, "0")}` : PF.addMonths(`${y}-${String(m).padStart(2, "0")}`, 1);
     return `${month}-${String(PF.CARD_BILLING_DAY).padStart(2, "0")}`;
+  },
+
+  // The most recent billing day on or before today.
+  lastCardBillingDate() {
+    const next = PF.accounts.nextCardBillingDate();
+    return `${PF.addMonths(next.slice(0, 7), -1)}-${next.slice(8, 10)}`;
   },
 
   // True net worth: every tracked account, minus whatever's still owed on

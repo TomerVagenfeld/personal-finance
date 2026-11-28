@@ -35,7 +35,14 @@ PF.importProfiles = (function () {
           if (!date) continue; // skip footer/legal rows
           const billed = row[billedAmountCol];
           const txnAmt = row[txnAmountCol];
-          const amount = (billed != null && billed !== "") ? Number(billed) : Number(txnAmt);
+          const billedBlank = billed == null || billed === "";
+          const notes = row[notesCol] != null ? String(row[notesCol]).trim() : "";
+          // A new credit purchase ("רכישה בקרדיט") first shows up as payment
+          // 0 of N with no billed amount — nothing is charged this cycle. The
+          // transaction-amount fallback below (meant for pending rows) would
+          // otherwise count the FULL purchase price (e.g. 8,021 ₪) as spent.
+          if (billedBlank && /תשלום 0 מתוך/.test(notes)) continue;
+          const amount = !billedBlank ? Number(billed) : Number(txnAmt);
           if (!amount || isNaN(amount)) continue;
           out.push({
             date,
@@ -43,13 +50,48 @@ PF.importProfiles = (function () {
             type: amount < 0 ? "income" : "expense", // negative = refund/credit ("זיכוי") — reduces what's owed on the card, not a purchase
             payee: row[payeeCol] != null ? String(row[payeeCol]).trim() : "",
             categoryNameSuggestion: row[branchCol] != null ? String(row[branchCol]).trim() : null,
-            notes: row[notesCol] != null ? String(row[notesCol]).trim() : ""
+            notes
           });
         }
       }
       return out;
+    },
+    cardInfo: cardInfoFromTitle,
+    // The statement's own "עסקאות לחיוב ב-10/12/2026: 5,692.96 ₪" line — the
+    // card company's figure for the upcoming bill so far — plus the optional
+    // "עסקאות בתהליך קליטה 320.08 ₪" line (purchases still being processed,
+    // which land on the same bill).
+    billTotal(wb) {
+      const num = s => Number(s.replace(/,/g, ""));
+      for (const name of wb.SheetNames) {
+        const text = P.sheetRows(wb, name).slice(0, 6).map(r => r.filter(c => c != null).join(" ")).join(" ");
+        const m = text.match(/לחיוב ב-?\s*[\d/.]+\s*:\s*(-?[\d,]+(?:\.\d+)?)/);
+        if (!m) continue;
+        const p = text.match(/בתהליך קליטה\s*:?\s*(-?[\d,]+(?:\.\d+)?)/);
+        return Math.round((num(m[1]) + (p ? num(p[1]) : 0)) * 100) / 100;
+      }
+      return null;
     }
   };
+
+  // Which physical card a single-card statement is for, from its title rows
+  // ("...לכרטיס מאסטרקארד זהב עסקי המסתיים ב-1169") — so the import can tag
+  // every row with the right card without the user having to pick it (rows
+  // imported with no card picked were the main source of untagged spending).
+  const CARD_NETWORKS = ["ויזה", "מאסטרקארד", "מסטרקארד", "אמריקן אקספרס", "דיינרס", "ישראכרט"];
+  function cardInfoFromTitle(wb) {
+    for (const name of wb.SheetNames) {
+      const text = P.sheetRows(wb, name).slice(0, 6).map(r => r.filter(c => c != null).join(" ")).join(" ");
+      // Fallback (Isracard titles have no "המסתיים ב"): a standalone 4-digit
+      // number that isn't part of a date and isn't a 20xx year.
+      const m = text.match(/המסתיים ב-?\s*(\d{4})/) ||
+        [...text.matchAll(/(?<![\d/.,])(\d{4})(?![\d/.,])/g)].find(x => !/^20\d\d$/.test(x[1]));
+      if (!m) continue;
+      const network = CARD_NETWORKS.find(n => text.includes(n));
+      return { digits: m[1], network: network === "מסטרקארד" ? "מאסטרקארד" : network || null };
+    }
+    return null;
+  }
 
   // Cal (כאל) "פירוט עסקאות וזיכויים" — ALL cards on the account in one sheet,
   // one row per transaction, tagged with which physical card it was on (e.g.
@@ -143,7 +185,8 @@ PF.importProfiles = (function () {
         }
       }
       return out;
-    }
+    },
+    cardInfo: cardInfoFromTitle
   };
 
   // Known descriptions on the bank ledger that are really credit-card-company

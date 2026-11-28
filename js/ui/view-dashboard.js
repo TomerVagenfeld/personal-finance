@@ -47,25 +47,25 @@ PF.views.dashboard = function (root) {
   statsGrid.appendChild(kpiTile("total", "יתרה כוללת", liquidTotal,
     totalBreakdown.length ? totalBreakdown.map(a => [a.name, PF.accounts.balance(a.id)]) : null));
 
-  // The OTHER forward-looking number, distinct from both figures in the tile
-  // above: the full open credit-card commitment across every card, straight
-  // from each card's own current-cycle statement (not inferred from
-  // transaction dates) — see PF.accounts.upcomingCardBill(). Only shown once
-  // at least one card has that data (i.e. after a current-cycle statement's
-  // been imported at least once).
-  const cardBillsByAccount = liquidAccounts.map(a => ({ account: a, bill: PF.accounts.upcomingCardBill(a.id) })).filter(x => x.bill);
-  if (cardBillsByAccount.length) {
-    const grandTotal = Math.round(cardBillsByAccount.reduce((s, x) => s + x.bill.total, 0) * 100) / 100;
-    const allCardRows = cardBillsByAccount.flatMap(x => x.bill.cards);
-    const billingDate = PF.accounts.nextCardBillingDate();
-    const billingDay = Number(billingDate.slice(8, 10));
-    const billingMonthName = PF.simulate.monthLabel(billingDate.slice(0, 7)).split(" ")[0];
+  // The coming card bill: what the card companies already reported on their
+  // current-cycle statements, plus an estimate for the rest of the cycle (see
+  // PF.simulate.cardBillEstimate()). Only shown once a statement from after
+  // the last billing day has been imported.
+  const bill = PF.simulate.cardBillEstimate();
+  if (bill.known > 0) {
+    const billingDay = Number(bill.date.slice(8, 10));
+    const billingMonthName = PF.simulate.monthLabel(bill.date.slice(0, 7)).split(" ")[0];
+    const row = (label, amount, muted) => h("div", { class: "kpi-breakdown-row" }, [h("span", {}, [label]), h(muted ? "span" : "b", {}, [money(amount)])]);
     statsGrid.appendChild(h("div", { class: "kpi-tile" }, [
       h("div", { class: "kpi-icon kpi-icon-cardbill", html: kpiIconSvg("cardbill") }),
       h("div", { class: "kpi-body" }, [
         h("span", { class: "label" }, [`חיוב קרוב בכרטיסים (${billingDay} ב${billingMonthName})`]),
-        h("span", { class: "value negative" }, [money(grandTotal)]),
-        h("div", { class: "kpi-breakdown" }, allCardRows.map(c => h("div", { class: "kpi-breakdown-row" }, [h("span", {}, [c.name]), h("b", {}, [money(c.amount)])])))
+        h("span", { class: "value negative" }, [`~${money(bill.total)}`]),
+        h("div", { class: "kpi-breakdown" }, [
+          row(`ידוע עד כה (${PF.simulate.shortDate(bill.asOf)})`, bill.known),
+          ...bill.cards.map(c => row(`  ${c.name}`, c.amount, true)),
+          bill.rest > 0 ? row("צפי עד סגירת המחזור", bill.rest) : null
+        ])
       ])
     ]));
   }

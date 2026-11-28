@@ -34,7 +34,11 @@ PF.views.import = function (root) {
           resolvedCategoryId: resolveCategory(r),
           resolvedCardId: resolveCard(r)
         }));
-        batches.push({ fileName: file.name, profileLabel: profile.label, profileId: profile.id, accountId: guessAccount, rows });
+        batches.push({
+          fileName: file.name, profileLabel: profile.label, profileId: profile.id, accountId: guessAccount, rows,
+          cardId: profile.cardInfo ? cardForStatement(profile.cardInfo(wb)) : null,
+          billTotal: profile.billTotal ? profile.billTotal(wb) : null
+        });
       } catch (e) {
         PF.ui.toast(`שגיאה בקריאת ${file.name}: ${e.message}`);
       }
@@ -53,6 +57,16 @@ PF.views.import = function (root) {
       return { ...row, payee: "שרי", categoryNameSuggestion: "העברות אישיות" };
     }
     return row;
+  }
+
+  // The card named in a single-card statement's title (last 4 digits), found
+  // among existing cards or created — so the batch's card is pre-selected
+  // instead of defaulting to "ללא שיוך".
+  function cardForStatement(info) {
+    if (!info) return null;
+    const existing = PF.cards.all().find(c => c.name.includes(info.digits));
+    if (existing) return existing.id;
+    return PF.cards.add(`${info.network || "כרטיס"} ${info.digits}`, "personal").id;
   }
 
   function guessDefaultAccount(profileId) {
@@ -286,7 +300,9 @@ PF.views.import = function (root) {
     // independent of which specific rows were newly added here. See
     // PF.accounts.upcomingCardBill().
     if (batch.profileId === "cal_card" && batch.cardId) {
-      const cycleTotal = Math.round(batch.rows.reduce((s, r) => s + (r.type === "income" ? -r.amount : r.amount), 0) * 100) / 100;
+      // Prefer the statement's own stated total; the row sum is the fallback.
+      const cycleTotal = batch.billTotal != null ? batch.billTotal
+        : Math.round(batch.rows.reduce((s, r) => s + (r.type === "income" ? -r.amount : r.amount), 0) * 100) / 100;
       PF.cards.update(batch.cardId, { pendingAmount: cycleTotal, pendingAsOf: PF.todayStr() });
     }
     PF.ui.toast(`יובאו ${toAdd.length} תנועות מ-${batch.fileName}`);

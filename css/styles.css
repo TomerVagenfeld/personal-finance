@@ -309,6 +309,19 @@ label { font-size: 12px; color: var(--muted); display: block; margin-bottom: 4px
 
 .chart-wrap { position: relative; height: 260px; }
 
+/* Simulation (forecast) page */
+.table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.sim-intro { color: var(--muted); font-size: 13px; margin: 4px 0 12px; }
+.sim-note { display: block; color: var(--muted); font-size: 11px; margin-top: 2px; line-height: 1.4; }
+.sim-inline { display: inline-flex; align-items: center; gap: 4px; }
+.sim-section-total { color: var(--muted); font-weight: 700; font-size: 13px; }
+.sim-banner { padding: 12px 14px; border-radius: 10px; border: 1px solid; margin: 12px 0; font-size: 14px; }
+.sim-banner-ok { border-color: #16a34a; background: #f0fdf4; color: #14532d; }
+.sim-banner-bad { border-color: #dc2626; background: #fef2f2; color: #7f1d1d; }
+.sim-calendar td, .sim-calendar th { padding: 7px 6px; white-space: nowrap; }
+.sim-calendar td:nth-child(2) { white-space: normal; }
+.sim-calendar tr.sim-cal-newday td { border-top: 2px solid var(--border); }
+
 .badge { font-size: 11px; padding: 3px 8px; border-radius: 6px; background: #fdeacb; color: #8a5a1a; font-weight: 600; }
 .badge.transfer { background: #ecdcf0; color: var(--c-purple); }
 
