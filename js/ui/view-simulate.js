@@ -323,6 +323,7 @@ PF.views.simulate = function (root) {
     const grid = h("div", { class: "grid cols-3 kpi-grid" });
     const monthShort = m => S.monthLabel(m).replace(/ 20(\d\d)$/, " $1");
     const tempTotal = R.temporary.reduce((s, t) => s + t.amount, 0);
+    const householdMonthly = PF.household ? PF.household.excludedIn(S.addDays(PF.todayStr(), -90), PF.todayStr()).total / 3 : 0;
     grid.appendChild(tile(
       "חודש שגרתי (בלי הוצאות גדולות)",
       signed(R.net),
@@ -330,7 +331,8 @@ PF.views.simulate = function (root) {
         R.temporary.length ? line(`מזה תשלומים זמניים`, money(tempTotal)) : null,
         R.temporary.length ? h("span", { class: "sim-note" }, [R.temporary.map(t => `${t.label} ${money(t.amount)} עד ${monthShort(t.end)}`).join(" · ")]) : null,
         R.temporary.length ? line("כשכולם יסתיימו", signed(R.afterTemporary)) : null,
-        R.endingSoon.length ? h("span", { class: "sim-note" }, [`לא נספר (מסתיים בקרוב): ${R.endingSoon.map(t => `${t.label} ${money(t.amount)} ב${monthShort(t.end)}`).join(" · ")}`]) : null],
+        R.endingSoon.length ? h("span", { class: "sim-note" }, [`לא נספר (מסתיים בקרוב): ${R.endingSoon.map(t => `${t.label} ${money(t.amount)} ב${monthShort(t.end)}`).join(" · ")}`]) : null,
+        householdMonthly > 0 ? h("span", { class: "sim-note" }, [`🏠 קניות לבית (כ-${money(householdMonthly)} לחודש לפי 90 הימים האחרונים) לא נספרות — ההעברה למשותף מכסה אותן.`]) : null],
       R.net < 0
     ));
     grid.appendChild(tile(

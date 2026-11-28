@@ -5,7 +5,32 @@ PF.views.settings = function (root) {
   const { h } = PF.ui;
 
   root.appendChild(fileCard());
+  root.appendChild(householdCard());
   root.appendChild(categoryCard("income", "קטגוריות הכנסה"));
+
+  // Household purchases (see js/household.js).
+  function householdCard() {
+    const HH = PF.household;
+    const set = HH.settings();
+    const auto = (() => { const s = set.since; set.since = null; const a = HH.since(); set.since = s; return a; })();
+    const sinceInput = h("input", { type: "date", value: set.since || "" });
+    sinceInput.addEventListener("change", () => { HH.setSince(sinceInput.value); PF.ui.toast("נשמר"); });
+    const patternsInput = h("textarea", { rows: "3", style: "width:100%; max-width:520px" }, [set.patterns.join(", ")]);
+    patternsInput.addEventListener("change", () => { HH.setPatterns(patternsInput.value.split(/[,\n]/)); PF.ui.toast("נשמר"); });
+    return h("div", { class: "card" }, [
+      h("h3", {}, ["🏠 קניות לבית"]),
+      h("p", { class: "sim-note", style: "font-size:13px" }, ["קניות לבית (סופר וכו') משולמות מהחשבון המשותף. קנייה כזו שיצאה מהכסף שלך לא נספרת בתחזית, ומאז שהמשותף נפתח היא מופיעה ב\"תובנות\" ככסף לקבל בחזרה. כל תנועה אפשר לסמן ידנית כ\"לבית\" או \"אישי\" ברשימת התנועות."]),
+      h("div", { class: "row", style: "align-items:center; gap:8px; flex-wrap:wrap" }, [
+        h("span", {}, ["המשותף משלם על הבית מאז:"]), sinceInput,
+        h("span", { class: "sim-note", style: "margin:0" }, [auto ? `ריק = מההעברה הראשונה למשותף (${S_short(auto)})` : "ריק = מההעברה הראשונה למשותף"])
+      ]),
+      h("div", { style: "margin-top:10px" }, [
+        h("div", {}, ["חנויות שהן תמיד קניות לבית (חלק משם בית העסק, מופרד בפסיקים):"]),
+        patternsInput
+      ])
+    ]);
+  }
+  function S_short(d) { return d.split("-").reverse().join("/"); }
   root.appendChild(categoryCard("expense", "קטגוריות הוצאה"));
   root.appendChild(cardsCard());
 

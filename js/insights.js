@@ -43,6 +43,7 @@ PF.insights = (function () {
   // Where an expense belongs in "where did the money go".
   function classify(t, H) {
     if (t.type !== "expense" || S.isAdjustment(t)) return null;
+    if (PF.household && PF.household.isHousehold(t)) return "household";
     if (t.installmentTotal) return "installments";
     if (t.loanId || H.isFixed(t)) return "fixed";
     if (t.amount >= S.LUMPY_THRESHOLD) return "big";
@@ -89,7 +90,9 @@ PF.insights = (function () {
       if (monthOf(t) !== month || S.isAdjustment(t)) return;
       if (t.type === "expense") {
         const c = classify(t, H);
-        if (!c || c === "installments") return;
+        // Same as the plan: installments are planned per plan, household
+        // purchases are the joint account's (see js/household.js).
+        if (!c || c === "installments" || c === "household") return;
         if (c === "big") { lumpy += t.amount; lumpyRows.push(t); return; }
         add(expense, t.categoryId || "", t.amount);
       } else if (t.type === "income") {
@@ -158,7 +161,7 @@ PF.insights = (function () {
     const mine = new Set(d.accounts.filter(a => !shared.has(a.id) && !external.has(a.id)).map(a => a.id));
     const cov = coverage(n);
     return lastMonths(n).map((month, i) => {
-      const f = { month, income: 0, fixed: 0, everyday: 0, big: 0, installments: 0, toShared: 0, toOthers: 0 };
+      const f = { month, income: 0, fixed: 0, everyday: 0, big: 0, installments: 0, household: 0, toShared: 0, toOthers: 0 };
       d.transactions.forEach(t => {
         if (monthOf(t) !== month || S.isAdjustment(t)) return;
         if (t.type === "income") {
@@ -174,7 +177,7 @@ PF.insights = (function () {
         }
       });
       Object.keys(f).forEach(k => { if (k !== "month") f[k] = round2(f[k]); });
-      f.out = round2(f.fixed + f.everyday + f.big + f.installments + f.toShared + f.toOthers);
+      f.out = round2(f.fixed + f.everyday + f.big + f.installments + f.household + f.toShared + f.toOthers);
       f.net = round2(f.income - f.out);
       f.partial = month === S.currentMonth();
       f.coverageWarning = cov.rows.filter(r => r.cells[i].missing).map(r => r.name);

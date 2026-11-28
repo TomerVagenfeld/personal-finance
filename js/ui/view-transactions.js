@@ -8,7 +8,7 @@ PF.views.transactions = function (root) {
   // UI state, never written into the real data file - see PF.ui.persistentObject).
   const persisted = PF.ui.persistentObject("pf_transactions_state_v1", {
     from: "", to: "", accountId: "", categoryId: "", type: "", cardIds: [], unclassified: false, search: "",
-    suspectedDuplicate: false, sortKey: "date", sortDir: "desc"
+    suspectedDuplicate: false, household: false, sortKey: "date", sortDir: "desc"
   });
   const filters = persisted.state;
   const sort = { get key() { return filters.sortKey; }, set key(v) { filters.sortKey = v; }, get dir() { return filters.sortDir; }, set dir(v) { filters.sortDir = v; } };
@@ -41,7 +41,12 @@ PF.views.transactions = function (root) {
     "רק חשודים ככפולים"
   ]);
 
-  toolbar.appendChild(h("div", { class: "filters" }, [fromInput, toInput, accSelect, typeSelect, catSelect, searchInput, unclassifiedCb, suspectedDuplicateCb]));
+  const householdCb = h("label", { style: "display:flex; align-items:center; gap:6px; white-space:nowrap" }, [
+    h("input", { type: "checkbox", checked: filters.household, onchange: e => { filters.household = e.target.checked; renderTable(); } }),
+    "רק קניות לבית 🏠"
+  ]);
+
+  toolbar.appendChild(h("div", { class: "filters" }, [fromInput, toInput, accSelect, typeSelect, catSelect, searchInput, unclassifiedCb, suspectedDuplicateCb, householdCb]));
 
   // Card filter: checkboxes, not a single <select> - lets you look at "all
   // cards", one specific card, or any subset of them at once. Empty selection
@@ -130,6 +135,7 @@ PF.views.transactions = function (root) {
     const suspectIndex = PF.dedupe.suspectedDuplicateIndex();
     let rows = sortRows(PF.transactions.filter(filters));
     if (filters.suspectedDuplicate) rows = rows.filter(t => suspectIndex[t.id]);
+    if (filters.household) rows = rows.filter(t => PF.household.isHousehold(t));
     if (!rows.length) { wrap.appendChild(h("p", { class: "empty-state" }, ["אין תנועות להצגה"])); return; }
 
     const table = h("table", {}, [
@@ -185,6 +191,22 @@ PF.views.transactions = function (root) {
       });
       catCell.appendChild(note);
     }
+    // Household purchase (see js/household.js): tagged, with a one-click
+    // switch between "household" and "personal".
+    const HH = PF.household;
+    const isHH = HH.isHousehold(t);
+    const sharedAcc = (PF.store.data.accounts.find(a => a.id === t.accountId) || {}).type === "shared_bank";
+    let hhBtn = null;
+    if (t.type === "expense" && !sharedAcc && !t.loanId && !t.installmentTotal) {
+      if (isHH) {
+        const claimed = t.householdClaimed ? " · הוחזר" : "";
+        catCell.appendChild(h("div", { class: "badge", style: "background:#d7f0ec; color:#0f5e57; width:fit-content; margin-top:2px" },
+          [`🏠 לבית${HH.byRule(t) ? " (לפי שם החנות)" : ""}${claimed}`]));
+      }
+      hhBtn = h("button", { class: "small", style: "margin-left:4px",
+        title: isHH ? "לא קנייה לבית — לספור כהוצאה שלך" : "קנייה לבית — החשבון המשותף מכסה אותה",
+        onclick: () => { HH.toggle(t); PF.ui.toast(isHH ? "סומן כהוצאה אישית" : "סומן כקנייה לבית"); renderTable(); } }, [isHH ? "אישי" : "🏠"]);
+    }
     const card = t.cardId ? PF.cards.byId(t.cardId) : null;
     const typeLabel = { income: "הכנסה", expense: "הוצאה", transfer: "העברה" }[t.type];
     const amountClass = t.type === "income" ? "income" : t.type === "expense" ? "expense" : "";
@@ -196,6 +218,7 @@ PF.views.transactions = function (root) {
       h("td", {}, [typeLabel]),
       h("td", { class: "amount " + amountClass }, [money(t.amount)]),
       h("td", { style: "white-space:nowrap" }, [
+        hhBtn,
         h("button", { class: "small", onclick: () => form.loadForEdit(t), style: "margin-left:4px" }, ["ערוך"]),
         h("button", { class: "small", onclick: () => removeTxn(t.id) }, ["מחק"])
       ])

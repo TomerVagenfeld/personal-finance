@@ -31,6 +31,55 @@ PF.views.insights = function (root) {
     ]));
   }
 
+  // --- Household purchases (see js/household.js) ---------------------------------
+  root.appendChild(householdCard());
+
+  function householdCard() {
+    const HH = PF.household;
+    const j = HH.sinceJoint();
+    const today = PF.todayStr();
+    const ex = HH.excludedIn(S.addDays(today, -90), today);
+    const before = ex.rows.filter(t => !j.since || t.date < j.since);
+    const claimBtn = t => h("button", { class: "small", onclick: () => { HH.setClaimed([t.id], !t.householdClaimed); PF.app.render(); } }, [t.householdClaimed ? "בטל" : "הוחזר לי"]);
+    const personalBtn = t => h("button", { class: "small ghost", title: "לא קנייה לבית — להחזיר לחישוב ההוצאות שלך", onclick: () => { HH.setTag(t.id, false); PF.app.render(); } }, ["אישי"]);
+    const rowOf = t => h("tr", {}, [
+      h("td", {}, [S.shortDate(t.date)]),
+      h("td", {}, [t.payee || "-", HH.byRule(t) ? h("span", { class: "sim-note" }, ["לפי שם החנות"]) : null]),
+      h("td", { class: "amount" }, [money(t.amount)]),
+      h("td", { style: "white-space:nowrap" }, [claimBtn(t), " ", personalBtn(t)])
+    ]);
+    return h("div", { class: "card" + (j.open.length ? " sim-banner sim-banner-bad" : "") }, [
+      h("div", { class: "row", style: "justify-content:space-between; align-items:baseline" }, [
+        h("h3", { style: "margin-top:0" }, ["🏠 קניות לבית מהכסף שלך"]),
+        j.open.length ? h("span", { class: "sim-section-total" }, [`${money(j.openTotal)} לקבל מהמשותף`]) : null
+      ]),
+      h("p", { class: "sim-note", style: "font-size:13px" }, [
+        j.since
+          ? `מאז ${S.shortDate(j.since)} החשבון המשותף משלם על הבית. קניות לבית שעדיין יצאו מהכרטיס או מהמזומן שלך מופיעות כאן — את הכסף אפשר לקבל בחזרה מהמשותף. `
+          : "עוד אין העברה לחשבון המשותף, אז אין ממתי לספור. ",
+        `קנייה נחשבת "לבית" אם סימנת אותה ככזו ברשימת התנועות, או אם שם החנות ברשימה בהגדרות (סופרמרקטים). `,
+        ex.total ? `התחזית לא סופרת קניות לבית: ב-90 הימים האחרונים ${money(ex.total)} (כ-${money(ex.total / 3)} לחודש), כי ההעברה החודשית למשותף כבר מכסה אותן.` : ""
+      ]),
+      j.open.length
+        ? h("div", { class: "table-scroll" }, [h("table", {}, [
+            h("thead", {}, [h("tr", {}, ["תאריך", "", "סכום", ""].map(t => h("th", {}, [t])))]),
+            h("tbody", {}, j.open.map(rowOf))
+          ])])
+        : j.since ? h("p", { class: "empty-state", style: "margin:6px 0" }, ["✓ אין קניות לבית מהכסף שלך מאז שהמשותף נפתח."]) : null,
+      j.open.length > 1 ? h("button", { class: "small", onclick: () => { HH.setClaimed(j.open.map(t => t.id), true); PF.app.render(); } }, [`סמן את כולן כהוחזרו (${money(j.openTotal)})`]) : null,
+      j.claimed.length ? h("p", { class: "sim-note", style: "font-size:13px" }, [`כבר הוחזרו: ${j.claimed.map(t => `${t.payee} ${money(t.amount)}`).join(" · ")}`]) : null,
+      before.length ? h("details", { style: "margin-top:8px" }, [
+        h("summary", { style: "cursor:pointer" }, [`קניות לבית לפני המשותף שלא נספרות בתחזית (${before.length}, ${money(before.reduce((s, t) => s + t.amount, 0))})`]),
+        h("div", { class: "table-scroll" }, [h("table", {}, [h("tbody", {}, before.sort((a, b) => (a.date < b.date ? 1 : -1)).map(t => h("tr", {}, [
+          h("td", {}, [S.shortDate(t.date)]),
+          h("td", {}, [t.payee || "-", HH.byRule(t) ? h("span", { class: "sim-note" }, ["לפי שם החנות"]) : null]),
+          h("td", { class: "amount" }, [money(t.amount)]),
+          h("td", {}, [personalBtn(t)])
+        ])))])])
+      ]) : null
+    ]);
+  }
+
   // --- This month so far -----------------------------------------------------------
   const so = I.monthSoFar();
   const pacePct = Math.round(so.pace * 100);
@@ -68,6 +117,7 @@ PF.views.insights = function (root) {
     ["everyday", "שוטפות", "#dc2626"],
     ["big", "גדולות (500+)", "#f97316"],
     ["installments", "תשלומים", "#a16207"],
+    ["household", "קניות לבית מהכסף שלך", "#0f766e"],
     ["toShared", "לחשבון המשותף", "#64748b"],
     ["toOthers", "לאנשים אחרים", "#0ea5e9"]
   ];

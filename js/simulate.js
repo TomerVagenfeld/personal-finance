@@ -126,9 +126,13 @@ PF.simulate = (function () {
     const zero = () => [0, 0, 0];
 
     // Expenses that describe ongoing spending — not adjustments, loan
-    // payments (modeled per loan) or installments (modeled per plan).
+    // payments (modeled per loan), installments (modeled per plan) or
+    // household purchases (the joint account covers those now; see
+    // js/household.js).
+    const isHousehold = t => !!(PF.household && PF.household.isHousehold(t));
     const spend = data.transactions.filter(t => t.type === "expense" && inWindow(t) &&
-      !isAdjustment(t) && !t.loanId && !t.installmentTotal);
+      !isAdjustment(t) && !t.loanId && !t.installmentTotal && !isHousehold(t));
+    const householdRows = data.transactions.filter(t => inWindow(t) && isHousehold(t));
 
     // Fixed: present in all three 30-day windows with totals within 1.5x of
     // each other, or in two of them with near-identical totals (a new
@@ -244,7 +248,9 @@ PF.simulate = (function () {
       lumpyAll: stat(allLumpyB),
       incomeByCategory: Object.fromEntries(Object.entries(incCat).map(([k, b]) => [k, stat(b)])),
       toOthersMonthly: round2(toOthers.reduce((s, t) => s + t.amount, 0) / (WINDOW_DAYS / 30)), toOthers,
-      settleFixed
+      settleFixed,
+      // Left out of every average above (see `spend`).
+      householdRows, householdMonthly: round2(householdRows.reduce((s, t) => s + t.amount, 0) / (WINDOW_DAYS / 30))
     };
   }
 
