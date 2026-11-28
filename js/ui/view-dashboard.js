@@ -24,6 +24,16 @@ PF.views.dashboard = function (root) {
   // wrong numbers once spending got untidy.
   const loanTotal = PF.loans.totalRemaining();
   const sharedTotal = PF.accounts.sharedTotal();
+
+  // Charges worth checking (new subscription, trial that became a charge,
+  // a recurring charge that went up) — details on the Insights page.
+  const chargeAlerts = PF.insights ? PF.insights.chargeAlerts() : [];
+  if (chargeAlerts.length) {
+    root.appendChild(h("div", { class: "card sim-banner sim-banner-bad", style: "display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap" }, [
+      h("span", {}, [h("strong", {}, [`⚠️ ${chargeAlerts.length} חיובים ששווה לבדוק: `]), chargeAlerts.slice(0, 3).map(a => a.payee).join(", ")]),
+      h("button", { class: "small", onclick: () => PF.app.navigate("insights") }, ["לתובנות"])
+    ]));
+  }
   const statsGrid = h("div", { class: "grid cols-2 kpi-grid" });
 
   const KPI_ICONS = {

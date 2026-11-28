@@ -321,6 +321,20 @@ label { font-size: 12px; color: var(--muted); display: block; margin-bottom: 4px
 .sim-calendar td, .sim-calendar th { padding: 7px 6px; white-space: nowrap; }
 .sim-calendar td:nth-child(2) { white-space: normal; }
 .sim-calendar tr.sim-cal-newday td { border-top: 2px solid var(--border); }
+.sim-chips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0 12px; }
+.sim-chip { --chip: var(--c-maroon); border: 1.5px solid var(--chip); background: transparent; color: var(--chip); border-radius: 999px; padding: 5px 14px; font-weight: 600; cursor: pointer; }
+.sim-chip.active { background: var(--chip); color: #fff; }
+
+/* Insights page */
+.ins-bar { position: relative; height: 10px; background: var(--accent-soft); border-radius: 999px; overflow: visible; }
+.ins-bar-fill { height: 100%; border-radius: 999px; background: #16a34a; }
+.ins-bar-fill.warn { background: #f59e0b; }
+.ins-bar-fill.over { background: #dc2626; }
+.ins-bar-pace { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--text); opacity: 0.55; }
+.ins-coverage td, .ins-coverage th { text-align: center; }
+.ins-coverage td:first-child { text-align: right; white-space: nowrap; }
+.ins-missing { background: #fee2e2; color: #991b1b; font-weight: 700; }
+.ins-low { background: #fef3c7; color: #92400e; }
 
 .badge { font-size: 11px; padding: 3px 8px; border-radius: 6px; background: #fdeacb; color: #8a5a1a; font-weight: 600; }
 .badge.transfer { background: #ecdcf0; color: var(--c-purple); }

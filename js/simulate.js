@@ -1,6 +1,6 @@
 window.PF = window.PF || {};
 
-// Forecast ("what if") engine. Nothing here touches real data — it's a pure
+// Forecast ("what if") engine. Nothing here touches transactions — it's a
 // calculation over your current balances plus a list of expected items.
 //
 // How the expected items are built (rebuilt from your real data on every
@@ -8,10 +8,10 @@ window.PF = window.PF || {};
 //   - income: scholarship (fixed 3,000 on the 1st + 4,500 on the 10th), the
 //     latest university-work payment, tutoring from the last 30 days split by
 //     the account it was paid into (cash / Bit);
-//   - fixed: anything charged in at least 2 of the last three 30-day windows
-//     at a similar amount (insurance, subscriptions, שרי...), the monthly
-//     transfer to the joint account, each loan until it's paid off, and card
-//     bills that only appear on the bank statement (no purchase data);
+//   - fixed: anything charged every month at a similar amount (insurance,
+//     subscriptions, שרי...), the monthly transfer to the joint account, each
+//     loan until it's paid off, and card bills that only appear on the bank
+//     statement (no purchase data);
 //   - installments: each active plan until its last payment;
 //   - variable: the rest of the card spending, per category, averaged over the
 //     last 90 days; large one-off purchases (≥ LUMPY_THRESHOLD) as one
@@ -23,9 +23,17 @@ window.PF = window.PF || {};
 // estimate for the rest of the cycle, and the per-category estimates start
 // from the bill after that.
 //
-// Every seeded item has a stable `key`. Edits you make to a seeded item are
-// stored as overrides by that key, so they survive the rebuild; your own
-// added scenarios ("custom" items) are stored as-is.
+// Ranges: every estimate that comes from an average also carries `spread`
+// ([low, high] as factors of its amount), taken from how much that line moved
+// between the last three months. projectTimeline() turns those into a
+// realistic band around the expected line (deviations of independent lines
+// add up as a square root, so it's not "every category at its worst at once").
+//
+// Saved state lives in the data file (data.simulation), so it syncs with the
+// file: edits to estimated items (overrides, by each item's stable `key`),
+// named scenarios (each a list of your own items), settings (safety buffer,
+// savings goal) and monthly forecast snapshots (see PF.insights). Per-device
+// view preferences (horizon, which accounts count) stay in localStorage.
 PF.simulate = (function () {
   const addMonths = PF.addMonths;
   const round2 = n => Math.round(n * 100) / 100;
@@ -48,6 +56,7 @@ PF.simulate = (function () {
     const d = toDate(s); d.setDate(d.getDate() + n);
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   }
+  function daysInMonth(month) { const [y, m] = month.split("-").map(Number); return new Date(y, m, 0).getDate(); }
   // Clamped to 28 so every month has the day (chart/calendar labeling only).
   function dateForDay(month, day) { return `${month}-${String(Math.min(28, Math.max(1, day))).padStart(2, "0")}`; }
   function monthLabel(month) {
@@ -82,22 +91,39 @@ PF.simulate = (function () {
     const mid = Math.floor(s.length / 2);
     return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
   }
+  const mean = arr => arr.reduce((s, v) => s + v, 0) / (arr.length || 1);
+  // Three monthly sums -> expected (mean) with its low/high month.
+  function stat(buckets) {
+    return { mean: round2(mean(buckets)), lo: round2(Math.min(...buckets)), hi: round2(Math.max(...buckets)) };
+  }
+  // [low, high] as factors of the expected amount (null when there's no spread).
+  function spreadOf(s, expected) {
+    const e = expected != null ? expected : s.mean;
+    if (!(e > 0)) return null;
+    const lo = Math.min(1, s.lo / e), hi = Math.max(1, s.hi / e);
+    return lo === 1 && hi === 1 ? null : [round2(lo), round2(hi)];
+  }
 
   // ---- history analysis --------------------------------------------------
   function isAdjustment(t) { return t.isAdjustment || /^התאמת/.test(t.payee || ""); }
   function normPayee(p) { return PF.dedupe ? PF.dedupe.normalizePayee(p) : (p || "").trim().toLowerCase(); }
   function catName(id) { return id ? (PF.categories.byId(id) || {}).name || "?" : "לא מסווג"; }
   function accountName(id) { return (PF.store.data.accounts.find(a => a.id === id) || {}).name || "?"; }
+  function shortAccountName(id) { return accountName(id).split(" - ")[0]; }
 
   function nextBillingDate() { return PF.accounts.nextCardBillingDate(); }
 
-  // Everything the forecast learns from your transactions, in one pass.
-  function analyzeHistory() {
+  // Everything the forecast learns from your transactions, in one pass over
+  // the 90 days up to `asOf` (default today), split into three 30-day
+  // "months" so every average also knows its lowest and highest month.
+  function analyzeHistory(asOf) {
     const data = PF.store.data;
-    const today = PF.todayStr();
+    const today = asOf || PF.todayStr();
     const from = addDays(today, -WINDOW_DAYS);
     const inWindow = t => t.date > from && t.date <= today;
+    const bucketOf = t => Math.min(2, Math.floor(daysBetween(t.date, today) / 30));
     const bank = data.accounts.find(a => a.type === "bank") || data.accounts[0];
+    const zero = () => [0, 0, 0];
 
     // Expenses that describe ongoing spending — not adjustments, loan
     // payments (modeled per loan) or installments (modeled per plan).
@@ -112,9 +138,8 @@ PF.simulate = (function () {
     spend.forEach(t => {
       const onCard = PF.transactions.isCardRow(t);
       const key = (onCard ? "card" : t.accountId) + "|" + normPayee(t.payee);
-      const bucket = Math.min(2, Math.floor(daysBetween(t.date, today) / 30));
-      const g = groups[key] = groups[key] || { key, onCard, accountId: t.accountId, sums: [0, 0, 0], rows: [] };
-      g.sums[bucket] += t.amount;
+      const g = groups[key] = groups[key] || { key, onCard, accountId: t.accountId, sums: zero(), rows: [] };
+      g.sums[bucketOf(t)] += t.amount;
       g.rows.push(t);
     });
     const fixed = Object.values(groups).filter(g => {
@@ -125,35 +150,66 @@ PF.simulate = (function () {
     }).map(g => {
       const last = g.rows.slice().sort((a, b) => (a.date < b.date ? 1 : -1))[0];
       return {
-        key: g.key, onCard: g.onCard, accountId: g.accountId, payee: last.payee, categoryId: last.categoryId,
-        amount: round2(median(g.sums.filter(s => s > 0))), day: Number(last.date.slice(8, 10)), lastDate: last.date
+        key: g.key, onCard: g.onCard, accountId: g.accountId, payee: last.payee, categoryId: last.categoryId, cardId: last.cardId || null,
+        amount: round2(median(g.sums.filter(s => s > 0))), day: Number(last.date.slice(8, 10)), lastDate: last.date,
+        count: g.rows.length, perCharge: round2(median(g.rows.map(t => t.amount)))
       };
     });
     const fixedKeys = new Set(fixed.map(f => f.key));
-    const isFixed = t => fixedKeys.has((PF.transactions.isCardRow(t) ? "card" : t.accountId) + "|" + normPayee(t.payee));
+    const fixedKeyOf = t => (PF.transactions.isCardRow(t) ? "card" : t.accountId) + "|" + normPayee(t.payee);
+    const isFixed = t => fixedKeys.has(fixedKeyOf(t));
 
-    // Variable card spending per category, and big one-offs on cards.
-    const variableByCat = {};
-    let lumpySum = 0;
+    // Variable card spending per category, big one-offs on cards, and
+    // non-card variable spending per account (cash, Bit, direct debits).
+    const varCat = {};
+    const lumpyB = zero();
     const lumpyRows = [];
-    // Non-card variable spending, per account (cash, Bit, direct bank debits).
-    const variableByAccount = {};
+    const varAcc = {};
     spend.filter(t => !isFixed(t)).forEach(t => {
+      const b = bucketOf(t);
       if (PF.transactions.isCardRow(t)) {
-        if (t.amount >= LUMPY_THRESHOLD) { lumpySum += t.amount; lumpyRows.push(t); return; }
+        if (t.amount >= LUMPY_THRESHOLD) { lumpyB[b] += t.amount; lumpyRows.push(t); return; }
         const k = t.categoryId || "";
-        variableByCat[k] = (variableByCat[k] || 0) + t.amount;
+        (varCat[k] = varCat[k] || zero())[b] += t.amount;
       } else {
-        variableByAccount[t.accountId] = (variableByAccount[t.accountId] || 0) + t.amount;
+        (varAcc[t.accountId] = varAcc[t.accountId] || zero())[b] += t.amount;
       }
     });
     // Card refunds lower the card bill — net them out of their category.
     data.transactions.filter(t => t.type === "income" && inWindow(t) && PF.transactions.isCardRow(t)).forEach(t => {
       const k = t.categoryId || "";
-      if (variableByCat[k]) variableByCat[k] = Math.max(0, variableByCat[k] - t.amount);
+      if (varCat[k]) { const b = bucketOf(t); varCat[k][b] = Math.max(0, varCat[k][b] - t.amount); }
     });
-    const months = WINDOW_DAYS / 30;
-    const variableCardMonthly = round2(Object.values(variableByCat).reduce((s, v) => s + v, 0) / months);
+    const variableByCat = Object.fromEntries(Object.entries(varCat).map(([k, b]) => [k, stat(b)]));
+    const cardVarBuckets = [0, 1, 2].map(i => Object.values(varCat).reduce((s, b) => s + b[i], 0));
+    const cardVar = stat(cardVarBuckets);
+    const variableCardMonthly = cardVar.mean;
+    const variableByAccount = Object.fromEntries(Object.entries(varAcc).map(([k, b]) => [k, stat(b)]));
+
+    // Per-category view of ALL regular spending (fixed or not, card or not),
+    // with every non-fixed expense ≥ LUMPY_THRESHOLD kept apart — used for
+    // "typical month" comparisons (PF.insights).
+    const allCat = {};
+    const allLumpyB = zero();
+    spend.forEach(t => {
+      const b = bucketOf(t);
+      if (t.amount >= LUMPY_THRESHOLD && !isFixed(t)) { allLumpyB[b] += t.amount; return; }
+      const k = t.categoryId || "";
+      (allCat[k] = allCat[k] || zero())[b] += t.amount;
+    });
+    data.transactions.filter(t => t.type === "expense" && inWindow(t) && t.loanId && !isAdjustment(t)).forEach(t => {
+      const k = t.categoryId || "";
+      (allCat[k] = allCat[k] || zero())[bucketOf(t)] += t.amount;
+    });
+    data.transactions.filter(t => t.type === "income" && inWindow(t) && PF.transactions.isCardRow(t)).forEach(t => {
+      const k = t.categoryId || "";
+      if (allCat[k]) { const b = bucketOf(t); allCat[k][b] = Math.max(0, allCat[k][b] - t.amount); }
+    });
+    const incCat = {};
+    data.transactions.filter(t => t.type === "income" && inWindow(t) && !isAdjustment(t) && !PF.transactions.isCardRow(t)).forEach(t => {
+      const k = t.categoryId || "";
+      (incCat[k] = incCat[k] || zero())[bucketOf(t)] += t.amount;
+    });
 
     // Transfers to people outside your accounts (one-time by nature).
     const external = new Set(data.accounts.filter(a => a.type === "external").map(a => a.id));
@@ -168,7 +224,7 @@ PF.simulate = (function () {
     settlements.filter(t => !/כאל/.test(t.payee || "")).forEach(t => { (byPayee[t.payee] = byPayee[t.payee] || []).push(t); });
     Object.entries(byPayee).forEach(([payee, rows]) => {
       const last = rows.slice().sort((a, b) => (a.date < b.date ? 1 : -1))[0];
-      settleFixed.push({ key: "settle|" + payee, label: `חיוב ${payee}`, accountId: last.fromAccountId,
+      settleFixed.push({ key: "settle|" + payee, label: `חיוב ${payee}`, accountId: last.fromAccountId, lastDate: last.date,
         amount: round2(rows.reduce((s, t) => s + t.amount, 0) / rows.length), day: Number(last.date.slice(8, 10)), count: rows.length });
     });
     const byAmount = {};
@@ -176,15 +232,18 @@ PF.simulate = (function () {
     Object.entries(byAmount).forEach(([amt, rows]) => {
       if (new Set(rows.map(t => t.date.slice(0, 7))).size < 2) return;
       const last = rows.slice().sort((a, b) => (a.date < b.date ? 1 : -1))[0];
-      settleFixed.push({ key: "settle|cal|" + amt, label: "חיוב כאל קבוע (כרטיס בלי פירוט עסקאות)", accountId: last.fromAccountId,
+      settleFixed.push({ key: "settle|cal|" + amt, label: "חיוב כאל קבוע (כרטיס בלי פירוט עסקאות)", accountId: last.fromAccountId, lastDate: last.date,
         amount: Number(amt), day: Number(last.date.slice(8, 10)), count: rows.length });
     });
 
     return {
-      today, bank, fixed, variableByCat, variableCardMonthly, months,
-      lumpyMonthly: round2(lumpySum / months), lumpyRows,
-      variableByAccount: Object.fromEntries(Object.entries(variableByAccount).map(([k, v]) => [k, round2(v / months)])),
-      toOthersMonthly: round2(toOthers.reduce((s, t) => s + t.amount, 0) / months), toOthers,
+      today, bank, fixed, fixedKeyOf, isFixed, variableByCat, variableCardMonthly, cardVar, months: WINDOW_DAYS / 30,
+      lumpy: stat(lumpyB), lumpyMonthly: stat(lumpyB).mean, lumpyRows,
+      variableByAccount,
+      byCategory: Object.fromEntries(Object.entries(allCat).map(([k, b]) => [k, stat(b)])),
+      lumpyAll: stat(allLumpyB),
+      incomeByCategory: Object.fromEntries(Object.entries(incCat).map(([k, b]) => [k, stat(b)])),
+      toOthersMonthly: round2(toOthers.reduce((s, t) => s + t.amount, 0) / (WINDOW_DAYS / 30)), toOthers,
       settleFixed
     };
   }
@@ -208,8 +267,9 @@ PF.simulate = (function () {
     const daysInWindow = new Set();
     for (let i = 1; i <= daysLeft; i++) daysInWindow.add(Number(addDays(asOf, i).slice(8, 10)));
     const fixedRest = history.fixed.filter(f => f.onCard && daysInWindow.has(f.day)).reduce((s, f) => s + f.amount, 0);
-    const rest = round2(history.variableCardMonthly * daysLeft / 30 + fixedRest);
-    return { date, known, rest, total: round2(known + rest), asOf, daysLeft,
+    const varRest = history.variableCardMonthly * daysLeft / 30;
+    const rest = round2(varRest + fixedRest);
+    return { date, known, rest, varRest: round2(varRest), total: round2(known + rest), asOf, daysLeft,
       cards: fresh.map(c => ({ name: c.name, amount: c.pendingAmount, asOf: c.pendingAsOf })) };
   }
 
@@ -236,31 +296,56 @@ PF.simulate = (function () {
     }).filter(p => p.remaining > 0);
   }
 
-  // ---- scenario state ----------------------------------------------------
-  // v6: items are rebuilt from data on every render; only custom items and
-  // per-key overrides are persisted.
-  const STORAGE_KEY = "pf_simulation_scenario_v6";
-  const scenario = { items: [], custom: [], overrides: {}, nextId: 1, horizon: 3, includeAccountIds: null, loaded: false };
+  // ---- saved state ---------------------------------------------------------
+  // In the data file (syncs everywhere): see the header comment.
+  function state() {
+    const data = PF.store.data;
+    const s = data.simulation = data.simulation || {};
+    s.overrides = s.overrides || {};
+    s.scenarios = s.scenarios || [];
+    s.settings = Object.assign({ buffer: 1000, goal: 0 }, s.settings || {});
+    s.snapshots = s.snapshots || {};
+    s.dismissedAlerts = s.dismissedAlerts || [];
+    s.nextId = s.nextId || 1;
+    return s;
+  }
+  function save() { PF.store.touch(); }
 
-  function persist() {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({
-        custom: scenario.custom, overrides: scenario.overrides, nextId: scenario.nextId,
-        horizon: scenario.horizon, includeAccountIds: scenario.includeAccountIds
-      }));
-    } catch (e) { /* private browsing etc. — just skip persisting */ }
+  // Per-device view preferences.
+  const PREFS_KEY = "pf_simulation_prefs_v7";
+  const LEGACY_KEY = "pf_simulation_scenario_v6";
+  const prefs = { horizon: 3, includeAccountIds: null, activeScenarioId: null };
+  let prefsLoaded = false;
+  function loadPrefs() {
+    if (prefsLoaded) return;
+    prefsLoaded = true;
+    try { Object.assign(prefs, JSON.parse(localStorage.getItem(PREFS_KEY) || "{}")); } catch (e) { /* ignore */ }
+  }
+  function savePrefs() {
+    try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch (e) { /* private browsing etc. */ }
   }
 
-  function loadPersisted() {
-    if (scenario.loaded) return;
-    scenario.loaded = true;
-    try {
-      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
-      if (!saved) return;
-      ["custom", "overrides", "nextId", "horizon", "includeAccountIds"].forEach(k => { if (saved[k] != null) scenario[k] = saved[k]; });
-    } catch (e) { /* ignore a corrupt entry */ }
+  // One-time move of the old browser-only state (v6) into the data file.
+  function migrateLegacy() {
+    let legacy = null;
+    try { legacy = JSON.parse(localStorage.getItem(LEGACY_KEY) || "null"); } catch (e) { /* ignore */ }
+    if (!legacy) return;
+    const s = state();
+    if (legacy.overrides && !Object.keys(s.overrides).length) s.overrides = legacy.overrides;
+    if (legacy.custom && legacy.custom.length) {
+      const sc = { id: "sc-" + s.nextId++, name: "התרחיש שלי", compare: true, items: [] };
+      legacy.custom.forEach(it => sc.items.push({ ...it, id: "c-" + s.nextId++, kind: "custom" }));
+      s.scenarios.push(sc);
+      prefs.activeScenarioId = sc.id;
+    }
+    if (legacy.horizon) prefs.horizon = legacy.horizon;
+    if (legacy.includeAccountIds) prefs.includeAccountIds = legacy.includeAccountIds;
+    savePrefs();
+    try { localStorage.removeItem(LEGACY_KEY); } catch (e) { /* ignore */ }
+    save();
   }
 
+  // ---- estimates -------------------------------------------------------------
   // Builds every estimated item from the data, then applies your overrides.
   function buildEstimates() {
     const data = PF.store.data;
@@ -276,6 +361,8 @@ PF.simulate = (function () {
     const cardStart = billKnown ? addMonths(billMonth, 1) : billMonth;
     const out = [];
     const push = (it) => out.push({ included: true, recurring: true, month: cur, ...it });
+    const money = n => (PF.ui ? PF.ui.money(n) : String(n));
+    const rangeNote = s => (s.lo !== s.hi ? `בין ${money(s.lo)} ל-${money(s.hi)} בחודש` : "");
 
     // -- income
     const catByName = (n, kind) => PF.categories.findByName(n, kind);
@@ -286,28 +373,40 @@ PF.simulate = (function () {
       accountId: bank.id, categoryId: scholarship && scholarship.id, note: "קבוע" });
 
     const workCat = catByName("עבודה באוניברסיטה", "income");
-    const lastWork = workCat && data.transactions.filter(t => t.type === "income" && t.categoryId === workCat.id && !isAdjustment(t) &&
-      t.date > addDays(H.today, -75)).sort((a, b) => (a.date < b.date ? 1 : -1))[0];
+    const workRows = workCat ? data.transactions.filter(t => t.type === "income" && t.categoryId === workCat.id && !isAdjustment(t) &&
+      t.date > addDays(H.today, -120) && t.date <= H.today).sort((a, b) => (a.date < b.date ? 1 : -1)) : [];
+    const lastWork = workRows.find(t => t.date > addDays(H.today, -75));
+    const workAmounts = workRows.slice(0, 3).map(t => t.amount);
     push({ key: "inc|work", kind: "income", type: "income", label: "עבודה באוניברסיטה",
       amount: lastWork ? lastWork.amount : 3000, day: lastWork ? Number(lastWork.date.slice(8, 10)) : 1,
       accountId: lastWork ? lastWork.accountId : bank.id, categoryId: workCat && workCat.id,
+      spread: lastWork && workAmounts.length > 1 ? spreadOf({ lo: Math.min(...workAmounts), hi: Math.max(...workAmounts) }, lastWork.amount) : null,
       note: lastWork ? `לפי התשלום האחרון (${shortDate(lastWork.date)})` : "הערכה — אין עדיין תשלום אחרון" });
 
     const tutorCat = catByName("שיעורים פרטיים", "income");
-    const tutoring = tutorCat ? data.transactions.filter(t => t.type === "income" && t.categoryId === tutorCat.id && !isAdjustment(t) &&
-      t.date > addDays(H.today, -30) && t.date <= H.today) : [];
+    const tutorRows = tutorCat ? data.transactions.filter(t => t.type === "income" && t.categoryId === tutorCat.id && !isAdjustment(t) &&
+      t.date > addDays(H.today, -WINDOW_DAYS) && t.date <= H.today) : [];
     const tutorByAcc = {};
-    tutoring.forEach(t => { const a = tutorByAcc[t.accountId] = tutorByAcc[t.accountId] || { sum: 0, n: 0 }; a.sum += t.amount; a.n++; });
-    if (Object.keys(tutorByAcc).length) {
-      Object.entries(tutorByAcc).forEach(([accId, a]) => push({
-        key: "inc|tutoring|" + accId, kind: "income", type: "income", label: `שיעורים פרטיים (${accountName(accId)})`,
-        amount: round2(a.sum), day: 15, occurrencesPerMonth: Math.min(12, Math.max(1, a.n)),
-        accountId: accId, categoryId: tutorCat.id, note: `לפי 30 הימים האחרונים (${a.n} תשלומים)`
+    tutorRows.forEach(t => {
+      const a = tutorByAcc[t.accountId] = tutorByAcc[t.accountId] || { b: [0, 0, 0], n: 0 };
+      const b = Math.min(2, Math.floor(daysBetween(t.date, H.today) / 30));
+      a.b[b] += t.amount;
+      if (b === 0) a.n++;
+    });
+    const activeTutor = Object.entries(tutorByAcc).filter(([, a]) => a.b[0] > 0);
+    if (activeTutor.length) {
+      activeTutor.forEach(([accId, a]) => push({
+        key: "inc|tutoring|" + accId, kind: "income", type: "income", label: `שיעורים פרטיים (${shortAccountName(accId)})`,
+        amount: round2(a.b[0]), day: 15, occurrencesPerMonth: Math.min(12, Math.max(1, a.n)),
+        // Months with nothing logged are missing data, not a month without lessons.
+        spread: spreadOf(stat(a.b.filter(v => v > 0)), a.b[0]),
+        accountId: accId, categoryId: tutorCat.id, note: `לפי 30 הימים האחרונים (${a.n} תשלומים). ${rangeNote(stat(a.b.filter(v => v > 0)))}`
       }));
     } else {
       const cash = data.accounts.find(a => a.type === "cash") || bank;
       push({ key: "inc|tutoring|default", kind: "income", type: "income", label: "שיעורים פרטיים", amount: 1000, day: 15,
-        occurrencesPerMonth: 8, accountId: cash.id, categoryId: tutorCat && tutorCat.id, note: "הערכה — אין שיעורים ב-30 הימים האחרונים" });
+        occurrencesPerMonth: 8, accountId: cash.id, categoryId: tutorCat && tutorCat.id, spread: [0.5, 1.5],
+        note: "הערכה — אין שיעורים ב-30 הימים האחרונים" });
     }
 
     // -- fixed: joint account, loans, statement-only card bills, recurring charges
@@ -333,7 +432,7 @@ PF.simulate = (function () {
       const payments = Math.ceil(owed / last.amount - 0.001);
       push({ key: "fix|loan|" + loan.id, kind: "fixed", type: "expense", label: `הלוואה: ${loan.name}`, amount: last.amount, day,
         month: start, durationMonths: payments, accountId: last.accountId || bank.id, categoryId: loanCat && loanCat.id, loanId: loan.id,
-        note: `נותרו ${payments} תשלומים (חוב ${PF.ui ? PF.ui.money(owed) : owed})` });
+        note: `נותרו ${payments} תשלומים (חוב ${money(owed)})` });
     });
 
     H.settleFixed.forEach(s => push({ key: "fix|" + s.key, kind: "fixed", type: "expense", label: s.label, amount: s.amount, day: s.day,
@@ -343,16 +442,19 @@ PF.simulate = (function () {
       key: "fix|" + f.key, kind: "fixed", type: "expense", label: f.payee, amount: f.amount,
       day: f.onCard ? PF.CARD_BILLING_DAY : f.day, month: f.onCard ? cardStart : cur,
       accountId: f.onCard ? bank.id : f.accountId, categoryId: f.categoryId,
-      note: f.onCard ? `בכרטיס · יורד מהבנק ב-${PF.CARD_BILLING_DAY} לחודש הבא` : `ישירות מ${accountName(f.accountId)}`
+      note: (f.onCard ? `בכרטיס · יורד מהבנק ב-${PF.CARD_BILLING_DAY} לחודש הבא` : `ישירות מ${shortAccountName(f.accountId)}`) +
+        (f.count > 3 && f.perCharge < f.amount ? ` · ${f.count} חיובים של כ-${money(f.perCharge)} ב-90 יום` : "")
     }));
 
     // -- the coming card bill
     if (billKnown) {
       push({ key: "card|known", kind: "cardbill", type: "expense", recurring: false, month: billMonth, day: PF.CARD_BILLING_DAY,
         label: `חיוב כרטיסים ${shortDate(bill.date)} — מה שכבר ידוע`, amount: bill.known, accountId: bank.id,
-        note: bill.cards.map(c => `${c.name} ${PF.ui ? PF.ui.money(c.amount) : c.amount}`).join(" · ") });
+        note: bill.cards.map(c => `${c.name} ${money(c.amount)}`).join(" · ") });
       if (bill.rest > 0) push({ key: "card|rest", kind: "cardbill", type: "expense", recurring: false, month: billMonth, day: PF.CARD_BILLING_DAY,
         label: `חיוב כרטיסים ${shortDate(bill.date)} — המשך המחזור (הערכה)`, amount: bill.rest, accountId: bank.id,
+        spread: bill.varRest > 0 ? spreadOf({ lo: bill.rest - bill.varRest * (1 - H.cardVar.lo / (H.cardVar.mean || 1)),
+          hi: bill.rest + bill.varRest * (H.cardVar.hi / (H.cardVar.mean || 1) - 1) }, bill.rest) : null,
         note: `${bill.daysLeft} ימים עד סגירת המחזור × קצב ההוצאות השוטפות, וחיובים קבועים שנופלים בימים האלה` });
     }
 
@@ -365,20 +467,20 @@ PF.simulate = (function () {
     }));
 
     // -- variable card spending per category, billed on the 10th
-    Object.entries(H.variableByCat).map(([k, sum]) => [k, round2(sum / H.months)]).filter(([, v]) => v >= 1)
-      .sort((a, b) => b[1] - a[1]).forEach(([catId, monthly]) => push({
-        key: "var|" + catId, kind: "expense", type: "expense", label: catName(catId), amount: monthly,
-        day: PF.CARD_BILLING_DAY, month: cardStart, accountId: bank.id, categoryId: catId || null,
-        note: "ממוצע 90 יום, בכרטיס"
+    Object.entries(H.variableByCat).filter(([, s]) => s.mean >= 1)
+      .sort((a, b) => b[1].mean - a[1].mean).forEach(([catId, s]) => push({
+        key: "var|" + catId, kind: "expense", type: "expense", label: catName(catId), amount: s.mean,
+        day: PF.CARD_BILLING_DAY, month: cardStart, accountId: bank.id, categoryId: catId || null, spread: spreadOf(s),
+        note: `ממוצע 90 יום, בכרטיס. ${rangeNote(s)}`
       }));
-    Object.entries(H.variableByAccount).filter(([, v]) => v >= 1).forEach(([accId, monthly]) => push({
-      key: "var|acc|" + accId, kind: "expense", type: "expense", label: `הוצאות שוטפות מ${accountName(accId)}`, amount: monthly,
-      day: 15, accountId: accId, note: "ממוצע 90 יום, לא בכרטיס"
+    Object.entries(H.variableByAccount).filter(([, s]) => s.mean >= 1).forEach(([accId, s]) => push({
+      key: "var|acc|" + accId, kind: "expense", type: "expense", label: `הוצאות שוטפות מ${shortAccountName(accId)}`, amount: s.mean,
+      day: 15, accountId: accId, spread: spreadOf(s), note: `ממוצע 90 יום, לא בכרטיס. ${rangeNote(s)}`
     }));
-    if (H.lumpyMonthly > 0) push({
-      key: "lumpy", kind: "lumpy", type: "expense", label: "הוצאות גדולות לא קבועות (ממוצע)", amount: H.lumpyMonthly,
-      day: PF.CARD_BILLING_DAY, month: cardStart, accountId: bank.id,
-      note: "ב-90 הימים האחרונים: " + H.lumpyRows.slice().sort((a, b) => b.amount - a.amount).slice(0, 4)
+    if (H.lumpy.mean > 0) push({
+      key: "lumpy", kind: "lumpy", type: "expense", label: "הוצאות גדולות לא קבועות (ממוצע)", amount: H.lumpy.mean,
+      day: PF.CARD_BILLING_DAY, month: cardStart, accountId: bank.id, spread: spreadOf(H.lumpy),
+      note: `${rangeNote(H.lumpy)}. ב-90 הימים האחרונים: ` + H.lumpyRows.slice().sort((a, b) => b.amount - a.amount).slice(0, 4)
         .map(t => `${t.payee} ${Math.round(t.amount)}`).join(", ")
     });
     if (H.toOthersMonthly > 0) push({
@@ -387,9 +489,11 @@ PF.simulate = (function () {
       note: "ב-90 הימים האחרונים: " + H.toOthers.map(t => `${t.payee} ${Math.round(t.amount)}`).join(", ")
     });
 
+    const overrides = state().overrides;
     out.forEach(it => {
-      const ov = scenario.overrides[it.key];
-      if (ov) Object.assign(it, ov);
+      it.estimated = { ...it };
+      const ov = overrides[it.key];
+      if (ov) { Object.assign(it, ov); it.edited = isEdited(it); }
       it.id = it.key;
       // Paid through the monthly card bill rather than directly — the
       // calendar folds these into one "card bill" line per billing day.
@@ -398,46 +502,78 @@ PF.simulate = (function () {
     return out;
   }
 
-  // Rebuilds scenario.items (estimates + your custom items) from the data.
+  // ---- public state API ------------------------------------------------------
+  let estimates = [];
+  // Rebuilds the estimated items from the data; returns them.
   function refresh() {
-    loadPersisted();
-    scenario.items = buildEstimates().concat(scenario.custom);
-    return scenario.items;
+    loadPrefs();
+    migrateLegacy();
+    estimates = buildEstimates();
+    return estimates;
   }
+  function scenarios() { return state().scenarios; }
+  function scenarioById(id) { return scenarios().find(s => s.id === id) || null; }
+  function activeScenario() { loadPrefs(); return scenarioById(prefs.activeScenarioId); }
+  function setActiveScenario(id) { prefs.activeScenarioId = id; savePrefs(); }
+  // Estimated items plus the given scenario's own items.
+  function itemsFor(scenario) { return scenario ? estimates.concat(scenario.items) : estimates.slice(); }
 
-  // Edit one field of an item: custom items are edited in place; a seeded
-  // item's change is also recorded as an override so it survives refresh().
+  // Edit one field of an item: a scenario's own item is edited in place; an
+  // estimated item's change is recorded as an override so it survives refresh().
   function setField(it, field, value) {
     it[field] = value;
-    if (it.key && it.kind !== "custom") {
-      scenario.overrides[it.key] = { ...(scenario.overrides[it.key] || {}), [field]: value };
+    if (it.kind !== "custom" && it.key) {
+      const s = state();
+      const ov = { ...(s.overrides[it.key] || {}), [field]: value };
+      // Setting a field back to the estimate isn't an edit.
+      if (it.estimated && it.estimated[field] === value) delete ov[field];
+      if (Object.keys(ov).length) s.overrides[it.key] = ov; else delete s.overrides[it.key];
+      it.edited = isEdited(it);
     }
-    persist();
+    save();
+  }
+  function isEdited(it) {
+    const ov = state().overrides[it.key];
+    return !!ov && Object.entries(ov).some(([k, v]) => !it.estimated || it.estimated[k] !== v);
+  }
+  function resetItem(it) {
+    delete state().overrides[it.key];
+    save();
+  }
+  function resetEstimates() {
+    state().overrides = {};
+    save();
   }
 
-  function resetScenario() {
-    scenario.custom = [];
-    scenario.overrides = {};
-    scenario.nextId = 1;
-    scenario.horizon = 3;
-    scenario.includeAccountIds = null;
-    try { localStorage.removeItem(STORAGE_KEY); } catch (e) { /* ignore */ }
+  function addScenario(name, fromScenario) {
+    const s = state();
+    const sc = { id: "sc-" + s.nextId++, name: name || `תרחיש ${s.scenarios.length + 1}`, compare: true, items: [] };
+    if (fromScenario) sc.items = fromScenario.items.map(it => ({ ...it, id: "c-" + s.nextId++ }));
+    s.scenarios.push(sc);
+    save();
+    setActiveScenario(sc.id);
+    return sc;
   }
-
-  function addCustomItem(item) {
-    scenario.custom.push({
-      id: "custom-" + scenario.nextId++, kind: "custom", included: true,
-      recurring: false, month: nextMonth(), day: 1, ...item
-    });
-    persist();
+  function renameScenario(sc, name) { sc.name = name; save(); }
+  function deleteScenario(sc) {
+    const s = state();
+    s.scenarios = s.scenarios.filter(x => x !== sc);
+    if (prefs.activeScenarioId === sc.id) setActiveScenario(null);
+    save();
   }
-
-  function removeItem(it) {
-    const idx = scenario.custom.indexOf(it);
-    if (idx >= 0) scenario.custom.splice(idx, 1);
-    persist();
+  function addItem(sc, item) {
+    const s = state();
+    sc.items.push({ id: "c-" + s.nextId++, kind: "custom", included: true, recurring: false, month: nextMonth(), day: 1, ...item });
+    save();
   }
+  function removeItem(sc, it) {
+    sc.items = sc.items.filter(x => x !== it);
+    save();
+  }
+  function settings() { return state().settings; }
+  function setSetting(key, value) { state().settings[key] = value; save(); }
 
+  // ---- projection ------------------------------------------------------------
   function currentBalances() {
     const map = {};
     for (const acc of PF.store.data.accounts) map[acc.id] = PF.accounts.balance(acc.id);
@@ -458,10 +594,12 @@ PF.simulate = (function () {
   // only meets the income that has landed by the 10th). In the current month
   // only days after today are applied — earlier ones already happened and are
   // part of today's balances.
-  // Returns: months, end-of-month snapshots, the lowest liquid point per
-  // month, the first day any real account goes negative, an event trace
-  // (one point per item occurrence, with the bank and liquid balance after
-  // it), and per-month flows split into estimates vs. your own scenarios.
+  // Returns: months, end-of-month snapshots (with a realistic low/high), the
+  // lowest liquid point per month, the first day any real account goes
+  // negative, an event trace (one point per item occurrence, with the bank
+  // and liquid balance after it, each with its band), per-month flows split
+  // into estimates vs. your own scenario items, and the lowest bank point
+  // (expected, and at the bottom of the band).
   function projectTimeline(items, count, includeAccountIds) {
     const data = PF.store.data;
     const months = horizonMonths(currentMonth(), count + 1);
@@ -470,6 +608,7 @@ PF.simulate = (function () {
     const balances = currentBalances();
     const bank = data.accounts.find(a => a.type === "bank") || data.accounts[0];
     const liquidIds = includeAccountIds || data.accounts.filter(a => !PF.accounts.EXCLUDED_FROM_TOTAL.includes(a.type)).map(a => a.id);
+    const liquidSet = new Set(liquidIds);
     const liquidNow = () => round2(liquidIds.reduce((s, id) => s + (balances[id] || 0), 0));
     const NOT_A_REAL_PROBLEM = ["external"];
     let firstProblem = null;
@@ -478,9 +617,18 @@ PF.simulate = (function () {
       const neg = data.accounts.find(a => !NOT_A_REAL_PROBLEM.includes(a.type) && round2(balances[a.id] || 0) < 0);
       if (neg) firstProblem = { month: m, day, account: neg, balance: round2(balances[neg.id] || 0) };
     };
-    const trace = [{ date: today, value: liquidNow(), bank: round2(balances[bank.id] || 0) }];
+    // Squared deviations (worse / better than expected), for the band.
+    const sq = { liqWorse: 0, liqBetter: 0, bankWorse: 0, bankBetter: 0 };
+    const band = () => ({
+      lo: round2(liquidNow() - Math.sqrt(sq.liqWorse)), hi: round2(liquidNow() + Math.sqrt(sq.liqBetter)),
+      bankLo: round2((balances[bank.id] || 0) - Math.sqrt(sq.bankWorse)), bankHi: round2((balances[bank.id] || 0) + Math.sqrt(sq.bankBetter))
+    });
+    const start = { date: today, value: liquidNow(), bank: round2(balances[bank.id] || 0), ...band() };
+    const trace = [start];
     const timeline = [], monthMinLiquid = [], flows = [];
-    let minBank = { value: round2(balances[bank.id] || 0), date: today };
+    let minBank = { value: start.bank, date: today };
+    let minBankLo = { value: start.bank, date: today };
+    let minLiquid = { value: start.value, date: today };
     checkNegative(months[0], todayDay);
 
     months.forEach((m, mi) => {
@@ -493,39 +641,82 @@ PF.simulate = (function () {
       });
       // Within a day, card-billed items come last so they form one card-bill block.
       occ.sort((a, b) => a.day - b.day || (a.it.viaCard ? 1 : 0) - (b.it.viaCard ? 1 : 0));
-      const flow = { month: m, income: 0, expense: 0, transfer: 0, customIncome: 0, customExpense: 0, customTransfer: 0 };
-      let minLiquid = { value: liquidNow(), day: 0 };
+      const flow = { month: m, income: 0, expense: 0, transfer: 0, customIncome: 0, customExpense: 0, customTransfer: 0, oneOffIn: 0, oneOffOut: 0 };
+      let monthMin = { value: liquidNow(), day: 0 };
       occ.forEach(({ it, day, amount }) => {
         applyItem(balances, it, amount);
         const custom = it.kind === "custom";
         const t = it.type === "income" ? "income" : it.type === "expense" ? "expense" : "transfer";
         // A transfer only counts as money "going out" if it leaves the
         // accounts you're looking at (e.g. bank → joint account).
-        if (t !== "transfer" || (liquidIds.includes(it.fromAccountId) && !liquidIds.includes(it.toAccountId))) {
+        if (t !== "transfer" || (liquidSet.has(it.fromAccountId) && !liquidSet.has(it.toAccountId))) {
           flow[custom ? "custom" + t[0].toUpperCase() + t.slice(1) : t] += amount;
+          // A one-time scenario item isn't part of "a normal month".
+          if (custom && !it.recurring) flow[t === "income" ? "oneOffIn" : "oneOffOut"] += amount;
+        }
+        if (it.spread && t !== "transfer") {
+          const [lo, hi] = it.spread;
+          const worse = t === "expense" ? amount * (hi - 1) : amount * (1 - lo);
+          const better = t === "expense" ? amount * (1 - lo) : amount * (hi - 1);
+          if (liquidSet.has(it.accountId)) { sq.liqWorse += worse * worse; sq.liqBetter += better * better; }
+          if (it.accountId === bank.id) { sq.bankWorse += worse * worse; sq.bankBetter += better * better; }
         }
         const value = liquidNow();
-        if (value < minLiquid.value) minLiquid = { value, day };
+        if (value < monthMin.value) monthMin = { value, day };
         const bankVal = round2(balances[bank.id] || 0);
         const date = dateForDay(m, day);
+        const b = band();
         if (bankVal < minBank.value) minBank = { value: bankVal, date };
+        if (b.bankLo < minBankLo.value) minBankLo = { value: b.bankLo, date };
+        if (value < minLiquid.value) minLiquid = { value, date };
         checkNegative(m, day);
-        trace.push({ date, value, bank: bankVal, label: it.label, type: it.type, amount, kind: it.kind, viaCard: !!it.viaCard,
+        trace.push({ date, value, bank: bankVal, ...b, label: it.label, type: it.type, amount, kind: it.kind, viaCard: !!it.viaCard,
           accountId: it.accountId, fromAccountId: it.fromAccountId, toAccountId: it.toAccountId });
       });
       for (const id in balances) balances[id] = round2(balances[id]);
       Object.keys(flow).forEach(k => { if (k !== "month") flow[k] = round2(flow[k]); });
-      timeline.push({ month: m, balances: { ...balances }, liquid: liquidNow() });
-      monthMinLiquid.push(minLiquid);
+      const b = band();
+      timeline.push({ month: m, balances: { ...balances }, liquid: liquidNow(), liquidLo: b.lo, liquidHi: b.hi });
+      monthMinLiquid.push(monthMin);
       flows.push(flow);
     });
-    return { months, timeline, firstProblem, monthMinLiquid, dailyTrace: trace, flows, minBank, bankId: bank.id };
+    return { months, timeline, firstProblem, monthMinLiquid, dailyTrace: trace, flows, minBank, minBankLo, minLiquid, bankId: bank.id, liquidIds };
+  }
+
+  // Plain answers from a projection: a normal month's balance, how much can
+  // be spent now beyond the plan while staying above the safety buffer, and
+  // how long until the savings goal.
+  function answers(result) {
+    const { flows, dailyTrace, timeline } = result;
+    const set = settings();
+    // Full months only (the current one is partial).
+    const full = flows.slice(1);
+    const avg = k => (full.length ? round2(full.reduce((s, f) => s + f[k] + (f["custom" + k[0].toUpperCase() + k.slice(1)] || 0), 0) / full.length) : 0);
+    const oneOff = k => (full.length ? full.reduce((s, f) => s + f[k], 0) / full.length : 0);
+    const monthIn = round2(avg("income") - oneOff("oneOffIn")), monthOut = round2(avg("expense") + avg("transfer") - oneOff("oneOffOut"));
+    const monthNet = round2(monthIn - monthOut);
+    const now = dailyTrace[0].value;
+    // Extra spending today lowers every later point by the same amount.
+    const lowest = dailyTrace.reduce((m, p) => (p.value < m.value ? p : m), dailyTrace[0]);
+    const lowestLo = dailyTrace.reduce((m, p) => (p.lo < m.lo ? p : m), dailyTrace[0]);
+    const safeToSpend = round2(Math.max(0, lowest.value - set.buffer));
+    let goal = null;
+    if (set.goal > 0) {
+      const end = timeline[timeline.length - 1].liquid;
+      if (now >= set.goal) goal = { reached: true };
+      else if (monthNet <= 0) goal = { reached: false, months: null, gapPerMonth: round2(-monthNet) };
+      else goal = { reached: false, months: Math.ceil((set.goal - now) / monthNet), end };
+    }
+    return { monthIn, monthOut, monthNet, now, lowest, lowestLo, safeToSpend, goal, buffer: set.buffer };
   }
 
   return {
-    currentMonth, nextMonth, addMonths, monthLabel, horizonMonths, monthDiff, itemAppliesInMonth, shortDate,
-    analyzeHistory, cardBillEstimate, installmentPlans, currentBalances, projectTimeline,
-    scenario, refresh, setField, resetScenario, addCustomItem, removeItem, persist,
+    currentMonth, nextMonth, addMonths, addDays, daysBetween, daysInMonth, monthLabel, horizonMonths, monthDiff,
+    itemAppliesInMonth, shortDate, isAdjustment, normPayee, catName,
+    analyzeHistory, cardBillEstimate, installmentPlans, currentBalances, projectTimeline, answers,
+    refresh, itemsFor, setField, resetItem, resetEstimates, state, save, prefs, savePrefs, loadPrefs,
+    scenarios, scenarioById, activeScenario, setActiveScenario, addScenario, renameScenario, deleteScenario, addItem, removeItem,
+    settings, setSetting,
     LUMPY_THRESHOLD
   };
 })();

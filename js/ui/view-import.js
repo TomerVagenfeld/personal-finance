@@ -164,6 +164,14 @@ PF.views.import = function (root) {
 
     const dupCount = batch.rows.filter(r => r.isDuplicate).length;
     const suspectedCount = batch.rows.filter(r => r.isSuspectedDuplicate).length;
+    // New-charge alerts (trial that turned into a charge, new subscription,
+    // a recurring charge that went up) — checked against your whole history.
+    const fresh = batch.rows.filter(r => !r.isDuplicate);
+    const chargeAlerts = PF.insights ? PF.insights.chargeAlerts(fresh.map(r => ({ ...r, cardId: r.resolvedCardId || batch.cardId || null }))) : [];
+    fresh.forEach(r => {
+      const a = chargeAlerts.find(x => x.date === r.date && x.amount === r.amount && x.payee === r.payee);
+      r.chargeAlert = a ? a.text : null;
+    });
     const commitBtn = h("button", { class: "primary", onclick: () => commitBatch(batch, idx) }, [`ייבא ${batch.rows.filter(r => r.include).length} תנועות`]);
 
     return h("div", { class: "card" }, [
@@ -174,7 +182,11 @@ PF.views.import = function (root) {
       // default (unlike confirmed duplicates) since it's only a guess -
       // review the badge on each row and uncheck if it really is the same one.
       suspectedCount ? h("p", {}, [h("span", { class: "badge", style: "background:#fdeacb; color:#8a5a1a" }, [`${suspectedCount} שורות דומות לתנועות קיימות - בדקו לפני ייבוא`])]) : null,
-      table,
+      chargeAlerts.length ? h("div", { class: "sim-banner sim-banner-bad" }, [
+        h("strong", {}, [`⚠️ ${chargeAlerts.length} חיובים ששווה לבדוק:`]),
+        h("ul", { style: "margin:6px 0 0; padding-inline-start:18px" }, chargeAlerts.map(a => h("li", {}, [`${a.payee} (${PF.simulate.shortDate(a.date)}): ${a.text}`])))
+      ]) : null,
+      h("div", { class: "table-scroll" }, [table]),
       h("div", { style: "margin-top:10px" }, [commitBtn])
     ]);
   }
@@ -230,7 +242,8 @@ PF.views.import = function (root) {
       h("td", {}, [
         r.isDuplicate ? h("span", { class: "badge" }, ["כפילות"])
           : r.isSuspectedDuplicate ? h("span", { class: "badge", style: "background:#fdeacb; color:#8a5a1a" }, ["דומה לקיימת?"])
-          : null
+          : null,
+        r.chargeAlert ? h("span", { class: "badge", style: "background:#fee2e2; color:#991b1b", title: r.chargeAlert }, ["⚠️ חיוב לבדיקה"]) : null
       ])
     ]);
 
