@@ -74,11 +74,7 @@ PF.views.transactions = function (root) {
       case "date": return t.date;
       case "payee": return (t.payee || "").trim();
       case "category": {
-        if (t.type === "transfer") {
-          const from = PF.store.data.accounts.find(a => a.id === t.fromAccountId);
-          const to = PF.store.data.accounts.find(a => a.id === t.toAccountId);
-          return `${from ? from.name : "?"} ${to ? to.name : "?"}`;
-        }
+        if (t.type === "transfer") return PF.transactions.transferLabel(t);
         const cat = t.categoryId ? PF.categories.byId(t.categoryId) : null;
         return cat ? cat.name : (t.isAdjustment ? "התאמת יתרה" : "");
       }
@@ -147,9 +143,7 @@ PF.views.transactions = function (root) {
     const cat = t.categoryId ? PF.categories.byId(t.categoryId) : null;
     const catCell = h("td", {});
     if (t.type === "transfer") {
-      const from = PF.store.data.accounts.find(a => a.id === t.fromAccountId);
-      const to = PF.store.data.accounts.find(a => a.id === t.toAccountId);
-      catCell.textContent = `${from ? from.name : "?"} ← ${to ? to.name : "?"}`;
+      catCell.textContent = PF.transactions.transferLabel(t);
     } else {
       const acc = PF.store.data.accounts.find(a => a.id === t.accountId);
       if (!cat && !t.isAdjustment) {
@@ -259,6 +253,9 @@ PF.views.transactions = function (root) {
     });
 
     function loadForEdit(t) {
+      // The form can't express a transfer with only one real account side;
+      // saving it would silently turn it into a transfer to some account.
+      if (t.cardSettlement) { PF.ui.toast("שורת חיוב כרטיס אשראי מהבנק - אפשר רק למחוק אותה"); return; }
       editingId = t.id;
       typeSelect.value = t.type;
       applyTypeVisibility();

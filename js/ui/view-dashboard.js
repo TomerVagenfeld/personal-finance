@@ -305,11 +305,7 @@ PF.views.dashboard = function (root) {
         }
         case "card": return t.cardId ? (PF.cards.byId(t.cardId) || {}).name || "לא ידוע" : "ללא כרטיס";
         case "account": {
-          if (t.type === "transfer") {
-            const from = data.accounts.find(a => a.id === t.fromAccountId);
-            const to = data.accounts.find(a => a.id === t.toAccountId);
-            return `${from ? from.name : "?"} ← ${to ? to.name : "?"}`;
-          }
+          if (t.type === "transfer") return PF.transactions.transferLabel(t);
           const acc = data.accounts.find(a => a.id === t.accountId);
           return acc ? acc.name : "?";
         }

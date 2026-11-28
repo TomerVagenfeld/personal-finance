@@ -81,6 +81,31 @@ PF.transactions = {
 
   parseInstallment,
 
+  // A purchase/refund made ON A CREDIT CARD. It still counts as spending in
+  // every category report, but it does NOT move the bank balance on its own
+  // date: the bank only pays the card company once a month, and that
+  // monthly payment line on the bank statement is what lowers the balance
+  // (a `cardSettlement` transfer, see below). This is what keeps the app's
+  // bank balance equal to the bank's own website. `viaCard` covers rows
+  // imported from a card file without a specific card picked.
+  isCardRow(t) {
+    return (t.type === "income" || t.type === "expense") && !!(t.cardId || t.viaCard);
+  },
+
+  // "From ← To" label for a transfer. A `cardSettlement` transfer is the
+  // bank-statement line where a card company collects its monthly bill
+  // ("עפ"י הרשאה כאל", "ישראכרט בע"מ - 7801") or pays a credit back
+  // ("כרטיסי אשראי לישראל"): only its bank side is a real account — it moves
+  // the bank balance but isn't an expense of its own, since the purchases it
+  // pays for are already counted one by one. Its other side is labeled as
+  // the card company instead of "?".
+  transferLabel(t) {
+    const accounts = PF.store.data.accounts;
+    const name = id => { const a = accounts.find(x => x.id === id); return a ? a.name : null; };
+    const other = t.cardSettlement ? "חיוב כרטיסי אשראי" : "?";
+    return `${name(t.fromAccountId) || other} ← ${name(t.toAccountId) || other}`;
+  },
+
   // Hash used for duplicate detection across imports (and re-imports of the same file).
   hash(t) {
     const key = [t.date, t.amount.toFixed(2), (t.payee || "").trim(), t.accountId || "", t.type].join("|");
@@ -91,7 +116,20 @@ PF.transactions = {
     return h.toString(36);
   },
 
+  // Both the hash stored at import time AND a fresh hash of the row as it
+  // looks now. The stored one alone isn't enough: it's frozen at whatever
+  // shape the row had when it was first imported, and rows get reshaped
+  // later — e.g. PF.migrate() turned old loan-payment transfers into plain
+  // expenses without touching importHash, so re-importing the same bank
+  // report no longer matched them and every loan payment came in twice.
+  // The stored one is still kept so a row whose payee you renamed by hand
+  // still matches its original statement line.
   existingHashes() {
-    return new Set(PF.store.data.transactions.map(t => t.importHash).filter(Boolean));
+    const set = new Set();
+    PF.store.data.transactions.forEach(t => {
+      if (t.importHash) set.add(t.importHash);
+      if (t.date && typeof t.amount === "number" && t.type) set.add(PF.transactions.hash(t));
+    });
+    return set;
   }
 };

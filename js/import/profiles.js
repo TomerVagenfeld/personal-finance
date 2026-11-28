@@ -147,13 +147,16 @@ PF.importProfiles = (function () {
   };
 
   // Known descriptions on the bank ledger that are really credit-card-company
-  // settlements for purchases already captured in detail via the card imports
-  // above — flag these as transfers so they aren't double-counted as expenses.
+  // settlements: the monthly bill for purchases already captured in detail
+  // via the card imports above, or the card company paying a credit back
+  // ("כרטיסי אשראי לי…" = כרטיסי אשראי לישראל, Cal's legal name). Imported
+  // as card-settlement transfers: they move the bank balance but aren't
+  // counted as expenses/income a second time.
   // NOTE: "ישראכרט בע"מ" (bare, no " - 1234" card-number suffix) is the Isracard
-  // LOAN direct debit, not a card-purchase settlement — it must NOT be skipped,
-  // or loan payments would silently vanish from the import. Only the suffixed
-  // form ("ישראכרט בע"מ - 7801") is a card settlement.
-  const CARD_SETTLEMENT_PATTERNS = [/ישראכרט בע"?מ\s*-\s*\d/, /עפ"?י הרשאה כאל/, /^כאל/, /ויזה/, /מאסטרקארד/];
+  // LOAN direct debit, not a card-purchase settlement — it's real spending,
+  // tagged as a loan payment instead. Only the suffixed form
+  // ("ישראכרט בע"מ - 7801") is a card settlement.
+  const CARD_SETTLEMENT_PATTERNS = [/ישראכרט בע"?מ\s*-\s*\d/, /עפ"?י הרשאה כאל/, /^כאל/, /ויזה/, /מאסטרקארד/, /כרטיסי אשראי ל/];
   const LOAN_PAYMENT_PATTERNS = [/^ישראכרט בע"?מ$/];
   // "זיכוי מביט ..." = money moved from the Bit balance into this bank account —
   // a transfer between your own tracked accounts, not new income.

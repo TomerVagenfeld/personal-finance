@@ -58,7 +58,8 @@ PF.dedupe = {
       // transfer (no accountId field) when a Bit account exists. A loan
       // payment is always stored as a plain expense on `accountId` now (a
       // loan isn't an account), so it needs no special-casing here.
-      const willBeTransfer = c.suggestBitTransfer && hasBitAccount;
+      // A card settlement is stored as a transfer with no accountId too.
+      const willBeTransfer = (c.suggestBitTransfer && hasBitAccount) || c.suggestTransfer;
       const probe = { date: c.date, amount: c.amount, payee: c.payee, accountId: willBeTransfer ? "" : accountId, type: willBeTransfer ? "transfer" : c.type };
       const h = PF.transactions.hash(probe);
       const isDuplicate = existingHashes.has(h) || seenInBatch.has(h);

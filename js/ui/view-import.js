@@ -170,20 +170,14 @@ PF.views.import = function (root) {
     const categoryCell = h("div", {});
 
     if (r.suggestTransfer) {
-      // Known credit-card-company settlement line: by default we SKIP importing
-      // it, on the assumption the underlying purchases were (or will be) imported
-      // in detail from the card's own export — importing both would deduct the
-      // bank balance correctly once either way, but double-count the expense in
-      // the category dashboards. Unchecking "skip" turns it into a normal expense
-      // for cases where you don't import that card's detail separately.
-      includeCb.checked = false;
-      r.include = false;
-      const skipLabel = h("label", { style: "display:flex; align-items:center; gap:6px" }, [
-        h("input", { type: "checkbox", checked: true, onchange: e => { r.skipAsSettlement = e.target.checked; r.include = !e.target.checked; includeCb.checked = r.include; renderCat(); } }),
-        " דלג (כרטיס אשראי, יובא בנפרד)"
-      ]);
-      categoryCell.appendChild(skipLabel);
-      r.skipAsSettlement = true;
+      // Credit-card-company settlement line (the monthly card bill, or the
+      // card company paying a credit back). Imported as a card settlement:
+      // it's what moves the bank balance for card spending, since the card
+      // purchases themselves don't (see PF.transactions.isCardRow()) — and
+      // it's never counted as an expense, so nothing is double-counted.
+      categoryCell.appendChild(h("span", { class: "badge transfer" }, [
+        r.type === "expense" ? "חיוב כרטיסי אשראי (לא נספר כהוצאה)" : "זיכוי מחברת האשראי (לא נספר כהכנסה)"
+      ]));
     }
     if (r.suggestBitTransfer) {
       const linked = linkedAccountFor(r);
@@ -229,7 +223,7 @@ PF.views.import = function (root) {
     renderCat();
     function renderCat() {
       catSlot.innerHTML = "";
-      if (r.suggestTransfer && r.skipAsSettlement) return;
+      if (r.suggestTransfer) return;
       // Loan/Bit transfers go straight to the linked account when one exists —
       // no category to pick. Only show a category picker as a fallback when
       // there's no matching account to transfer into (so the money isn't
@@ -244,8 +238,19 @@ PF.views.import = function (root) {
   }
 
   function commitBatch(batch, idx) {
-    const toCommit = batch.rows.filter(r => r.include && !(r.suggestTransfer && r.skipAsSettlement));
+    const toCommit = batch.rows.filter(r => r.include);
+    const isCardFile = SINGLE_CARD_PROFILE_IDS.includes(batch.profileId) || MULTI_CARD_PROFILE_IDS.includes(batch.profileId);
     const toAdd = toCommit.map(r => {
+      if (r.suggestTransfer) {
+        // Card settlement: only the bank side is a real account.
+        const moneyLeavesBank = r.type === "expense";
+        return {
+          date: r.date, amount: r.amount, type: "transfer", cardSettlement: true,
+          fromAccountId: moneyLeavesBank ? batch.accountId : undefined,
+          toAccountId: moneyLeavesBank ? undefined : batch.accountId,
+          payee: r.payee, notes: r.notes, importHash: r.hash
+        };
+      }
       const linked = r.suggestBitTransfer ? linkedAccountFor(r) : null;
       if (linked) {
         // Bit transfer: money moved FROM Bit INTO the bank account (income-type
@@ -267,6 +272,9 @@ PF.views.import = function (root) {
         accountId: batch.accountId, categoryId: r.resolvedCategoryId || null,
         loanId: loan ? loan.id : undefined,
         cardId,
+        // From a card file but no card picked: still a card purchase, so it
+        // must stay out of the bank balance (see PF.transactions.isCardRow()).
+        viaCard: isCardFile && !cardId ? true : undefined,
         payee: r.payee, notes: r.notes, importHash: r.hash
       };
     });
@@ -281,8 +289,7 @@ PF.views.import = function (root) {
       const cycleTotal = Math.round(batch.rows.reduce((s, r) => s + (r.type === "income" ? -r.amount : r.amount), 0) * 100) / 100;
       PF.cards.update(batch.cardId, { pendingAmount: cycleTotal, pendingAsOf: PF.todayStr() });
     }
-    const skipped = batch.rows.filter(r => r.suggestTransfer && r.skipAsSettlement).length;
-    PF.ui.toast(`יובאו ${toAdd.length} תנועות מ-${batch.fileName}` + (skipped ? ` (${skipped} דולגו - כרטיס אשראי)` : ""));
+    PF.ui.toast(`יובאו ${toAdd.length} תנועות מ-${batch.fileName}`);
     batches.splice(idx, 1);
     // Local re-render only (not PF.app.render()): a full remount would throw
     // away any OTHER files still queued up and awaiting review in this batch.

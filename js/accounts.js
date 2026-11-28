@@ -5,6 +5,11 @@ window.PF = window.PF || {};
 // informational, since historical/imported transactions commonly predate the
 // day the account was added to the app). Income/expense touch `accountId`;
 // transfers touch `fromAccountId` (money out) and `toAccountId` (money in).
+// Credit-card purchases are skipped: the bank pays for them in one monthly
+// line, imported from the bank statement as a card settlement — see
+// PF.transactions.isCardRow()/transferLabel(). So this matches the bank's
+// own balance, and what's still owed on the cards is shown separately
+// (upcomingCardBill() below).
 PF.accounts = {
   balance(accountId) {
     const data = PF.store.data;
@@ -12,6 +17,7 @@ PF.accounts = {
     if (!acc) return 0;
     let total = acc.openingBalance || 0;
     for (const t of data.transactions) {
+      if (PF.transactions.isCardRow(t)) continue;
       if (t.type === "income" && t.accountId === accountId) total += t.amount;
       else if (t.type === "expense" && t.accountId === accountId) total -= t.amount;
       else if (t.type === "transfer") {
@@ -21,17 +27,6 @@ PF.accounts = {
     }
     return Math.round(total * 100) / 100;
   },
-
-  // balance() deducts a card purchase the moment it's logged — the
-  // deliberate "ledger" approach real budgeting tools use, so you can't
-  // accidentally re-spend money you've already committed before the real
-  // bill clears. That won't match your bank's own website until the card
-  // issuer actually pulls that money — keep it accurate the same way
-  // cash/Bit/loans already are: reconcile to the real figure when you check
-  // it (see adjustBalanceTo() below). An earlier version tried to infer
-  // "what the bank shows right now" automatically from transaction-date
-  // heuristics; that repeatedly produced wrong numbers once spending got
-  // untidy (untagged imports, re-imports, multi-card timing), so it's gone.
 
   // The TOTAL open credit-card commitment across every card ever used on this
   // account — "how much will get pulled from the bank in one lump sum on the
