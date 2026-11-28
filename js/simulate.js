@@ -6,7 +6,7 @@ window.PF = window.PF || {};
 // How the expected items are built (rebuilt from your real data on every
 // render, so a new import is reflected right away):
 //   - income: scholarship (fixed 3,000 on the 1st + 4,500 on the 10th), the
-//     latest university-work payment, tutoring from the last 30 days split by
+//     expected university-work pay (PF.UNIVERSITY_WORK_AMOUNT), tutoring from the last 30 days split by
 //     the account it was paid into (cash / Bit);
 //   - fixed: anything charged every month at a similar amount (insurance,
 //     subscriptions, שרי...), the monthly transfer to the joint account, each
@@ -375,13 +375,14 @@ PF.simulate = (function () {
     const workCat = catByName("עבודה באוניברסיטה", "income");
     const workRows = workCat ? data.transactions.filter(t => t.type === "income" && t.categoryId === workCat.id && !isAdjustment(t) &&
       t.date > addDays(H.today, -120) && t.date <= H.today).sort((a, b) => (a.date < b.date ? 1 : -1)) : [];
+    // The amount is the expected pay going forward (past payments were
+    // lower and aren't representative); the payday and account come from
+    // the latest payment.
     const lastWork = workRows.find(t => t.date > addDays(H.today, -75));
-    const workAmounts = workRows.slice(0, 3).map(t => t.amount);
     push({ key: "inc|work", kind: "income", type: "income", label: "עבודה באוניברסיטה",
-      amount: lastWork ? lastWork.amount : 3000, day: lastWork ? Number(lastWork.date.slice(8, 10)) : 1,
+      amount: PF.UNIVERSITY_WORK_AMOUNT, day: lastWork ? Number(lastWork.date.slice(8, 10)) : 1,
       accountId: lastWork ? lastWork.accountId : bank.id, categoryId: workCat && workCat.id,
-      spread: lastWork && workAmounts.length > 1 ? spreadOf({ lo: Math.min(...workAmounts), hi: Math.max(...workAmounts) }, lastWork.amount) : null,
-      note: lastWork ? `לפי התשלום האחרון (${shortDate(lastWork.date)})` : "הערכה — אין עדיין תשלום אחרון" });
+      note: `צפי קבוע: בערך ${money(PF.UNIVERSITY_WORK_AMOUNT)} בחודש` + (lastWork ? ` (האחרון: ${money(lastWork.amount)} ב-${shortDate(lastWork.date)})` : "") });
 
     const tutorCat = catByName("שיעורים פרטיים", "income");
     const tutorRows = tutorCat ? data.transactions.filter(t => t.type === "income" && t.categoryId === tutorCat.id && !isAdjustment(t) &&

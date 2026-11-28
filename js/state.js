@@ -38,10 +38,14 @@ PF.CARD_TYPES = {
   personal: "כרטיס אישי"
 };
 
+// Expected monthly university-work pay (from Dec 2026 on); used by quick-add
+// and by the forecast.
+PF.UNIVERSITY_WORK_AMOUNT = 2973.6;
+
 // Income templates for quick-add (amounts per your actual sources).
 PF.INCOME_TEMPLATES = [
   { category: "מלגה", amount: 7500, fixed: true },
-  { category: "עבודה באוניברסיטה", amount: 3000, fixed: false },
+  { category: "עבודה באוניברסיטה", amount: PF.UNIVERSITY_WORK_AMOUNT, fixed: false },
   { category: "שיעורים פרטיים", amount: null, fixed: false }
 ];
 
