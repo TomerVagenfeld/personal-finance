@@ -6,8 +6,8 @@ window.PF = window.PF || {};
 // How the expected items are built (rebuilt from your real data on every
 // render, so a new import is reflected right away):
 //   - income: scholarship (fixed 3,000 on the 1st + 4,500 on the 10th), the
-//     expected university-work pay (PF.UNIVERSITY_WORK_AMOUNT), tutoring from the last 30 days split by
-//     the account it was paid into (cash / Bit);
+//     expected university-work pay (PF.UNIVERSITY_WORK_AMOUNT), tutoring as one monthly
+//     row (cash + Bit) at its average monthly rate;
 //   - fixed: anything charged every month at a similar amount (insurance,
 //     subscriptions, שרי...), the monthly transfer to the joint account, each
 //     loan until it's paid off, and card bills that only appear on the bank
@@ -387,26 +387,38 @@ PF.simulate = (function () {
     const tutorCat = catByName("שיעורים פרטיים", "income");
     const tutorRows = tutorCat ? data.transactions.filter(t => t.type === "income" && t.categoryId === tutorCat.id && !isAdjustment(t) &&
       t.date > addDays(H.today, -WINDOW_DAYS) && t.date <= H.today) : [];
-    const tutorByAcc = {};
-    tutorRows.forEach(t => {
-      const a = tutorByAcc[t.accountId] = tutorByAcc[t.accountId] || { b: [0, 0, 0], n: 0 };
-      const b = Math.min(2, Math.floor(daysBetween(t.date, H.today) / 30));
-      a.b[b] += t.amount;
-      if (b === 0) a.n++;
-    });
-    const activeTutor = Object.entries(tutorByAcc).filter(([, a]) => a.b[0] > 0);
-    if (activeTutor.length) {
-      activeTutor.forEach(([accId, a]) => push({
-        key: "inc|tutoring|" + accId, kind: "income", type: "income", label: `שיעורים פרטיים (${shortAccountName(accId)})`,
-        amount: round2(a.b[0]), day: 15, occurrencesPerMonth: Math.min(12, Math.max(1, a.n)),
-        // Months with nothing logged are missing data, not a month without lessons.
-        spread: spreadOf(stat(a.b.filter(v => v > 0)), a.b[0]),
-        accountId: accId, categoryId: tutorCat.id, note: `לפי 30 הימים האחרונים (${a.n} תשלומים). ${rangeNote(stat(a.b.filter(v => v > 0)))}`
-      }));
+    // One monthly row for all tutoring (cash + Bit), at the average monthly
+    // rate. Days before the first logged lesson are missing data, not days
+    // without lessons, so the average only counts days since then; each
+    // 30-day block with at least 10 covered days gives a low/high month.
+    const recentTutor = tutorRows.some(t => t.date > addDays(H.today, -30));
+    if (tutorRows.length && recentTutor) {
+      const first = tutorRows.reduce((m, t) => (t.date < m ? t.date : m), tutorRows[0].date);
+      const covered = Math.min(WINDOW_DAYS, daysBetween(addDays(first, -1), H.today));
+      const total = tutorRows.reduce((s, t) => s + t.amount, 0);
+      const monthly = total / covered * 30;
+      const blocks = [0, 1, 2].map(b => {
+        const end = addDays(H.today, -30 * b), start = addDays(end, -30); // block = (start, end]
+        const days = Math.min(30, daysBetween(start < addDays(first, -1) ? addDays(first, -1) : start, end));
+        const sum = tutorRows.filter(t => t.date > start && t.date <= end).reduce((s, t) => s + t.amount, 0);
+        return days >= 10 ? sum / days * 30 : null;
+      }).filter(v => v != null);
+      const byAcc = {};
+      tutorRows.forEach(t => { byAcc[t.accountId] = (byAcc[t.accountId] || 0) + t.amount; });
+      const accs = Object.entries(byAcc).sort((a, b) => b[1] - a[1]);
+      const split = accs.map(([id, s]) => `${shortAccountName(id)} ${Math.round(s / total * 100)}%`).join(", ");
+      const range = blocks.length > 1 ? { lo: Math.min(...blocks), hi: Math.max(...blocks) } : null;
+      push({
+        key: "inc|tutoring", kind: "income", type: "income", label: "שיעורים פרטיים (מזומן + Bit)",
+        amount: round2(monthly), day: 28, accountId: accs[0][0], categoryId: tutorCat.id,
+        spread: range ? spreadOf(range, monthly) : null,
+        note: `ממוצע חודשי מאז ${shortDate(first)} (${tutorRows.length} תשלומים, ${split}); נרשם כסכום אחד בסוף החודש ל${shortAccountName(accs[0][0])}` +
+          (range ? `. בין ${money(range.lo)} ל-${money(range.hi)} בחודש` : "")
+      });
     } else {
       const cash = data.accounts.find(a => a.type === "cash") || bank;
-      push({ key: "inc|tutoring|default", kind: "income", type: "income", label: "שיעורים פרטיים", amount: 1000, day: 15,
-        occurrencesPerMonth: 8, accountId: cash.id, categoryId: tutorCat && tutorCat.id, spread: [0.5, 1.5],
+      push({ key: "inc|tutoring", kind: "income", type: "income", label: "שיעורים פרטיים (מזומן + Bit)", amount: 1000, day: 28,
+        accountId: cash.id, categoryId: tutorCat && tutorCat.id, spread: [0.5, 1.5],
         note: "הערכה — אין שיעורים ב-30 הימים האחרונים" });
     }
 
