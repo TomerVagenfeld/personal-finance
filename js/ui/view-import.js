@@ -85,7 +85,12 @@ PF.views.import = function (root) {
     }
     if (row.categoryNameSuggestion) {
       const kind = row.type === "income" ? "income" : "expense";
-      const cat = PF.categories.findByName(row.categoryNameSuggestion, kind) || PF.categories.add(row.categoryNameSuggestion, kind);
+      // findByNameOrAlias, not findByName — the card issuer's own category
+      // suggestion (e.g. Cal's "ענף") is a fixed string with no idea a
+      // category of that name got merged into another one on your end; this
+      // is what stops it from silently recreating the merged-away category
+      // the next time that branch name shows up (see PF.categories.merge()).
+      const cat = PF.categories.findByNameOrAlias(row.categoryNameSuggestion, kind) || PF.categories.add(row.categoryNameSuggestion, kind);
       return cat.id;
     }
     const learned = PF.payeeRules.lookup(row.payee);

@@ -100,7 +100,8 @@ function emptyData() {
     importProfiles: [],
     payeeRules: {}, // payee text (normalized) -> categoryId, learned from manual categorization & import review
     loans: [], // { id, name, openingBalance (negative = still owed), openingDate } — see js/loans.js
-    dismissedDuplicatePairs: [] // [[idA, idB], ...] — pairs the user confirmed are NOT duplicates, see js/import/dedupe.js
+    dismissedDuplicatePairs: [], // [[idA, idB], ...] — pairs the user confirmed are NOT duplicates, see js/import/dedupe.js
+    categoryAliases: {} // old category name -> id of the category it was merged into, see PF.categories.merge()
   };
 }
 PF.emptyData = emptyData;
@@ -134,6 +135,7 @@ function migrate(data) {
   data.payeeRules = data.payeeRules || {};
   data.loans = data.loans || [];
   data.dismissedDuplicatePairs = data.dismissedDuplicatePairs || [];
+  data.categoryAliases = data.categoryAliases || {};
 
   // Backfill installment info (installmentIndex/installmentTotal) onto any
   // already-imported transaction whose notes contain "תשלום X מתוך Y" but

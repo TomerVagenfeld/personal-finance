@@ -40,7 +40,7 @@ PF.importProfiles = (function () {
           out.push({
             date,
             amount: Math.abs(amount),
-            type: "expense",
+            type: amount < 0 ? "income" : "expense", // negative = refund/credit ("זיכוי") — reduces what's owed on the card, not a purchase
             payee: row[payeeCol] != null ? String(row[payeeCol]).trim() : "",
             categoryNameSuggestion: row[branchCol] != null ? String(row[branchCol]).trim() : null,
             notes: row[notesCol] != null ? String(row[notesCol]).trim() : ""
@@ -135,7 +135,7 @@ PF.importProfiles = (function () {
           out.push({
             date,
             amount: Math.abs(amount),
-            type: "expense",
+            type: amount < 0 ? "income" : "expense", // negative = refund/credit — reduces what's owed on the card, not a purchase
             payee: String(row[payeeCol]).trim(),
             categoryNameSuggestion: null,
             notes: row[notesCol] != null ? String(row[notesCol]).trim() : ""
