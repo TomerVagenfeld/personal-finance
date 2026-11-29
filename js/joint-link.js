@@ -12,6 +12,7 @@ window.PF = window.PF || {};
 // computer (kept in localStorage) is used.
 PF.jointLink = (function () {
   const KEY = "joint-link";
+  const JOINT_APP_KEY = "joint-last"; // the joint app's own handle (joint.html's handleKey)
   const CACHE = "pf_joint_link_cache_v1";
   const STALE_DAYS = 45;
   let handle = null;
@@ -25,6 +26,7 @@ PF.jointLink = (function () {
   async function read() {
     const file = await handle.getFile();
     const data = JSON.parse(await file.text());
+    if (!data.joint) throw new Error("זה לא קובץ החשבון המשותף");
     const next = { summary: data.summary || null, readAt: PF.todayStr(), fileName: file.name };
     const changed = JSON.stringify(next.summary) !== JSON.stringify(cache && cache.summary);
     cache = next;
@@ -36,7 +38,9 @@ PF.jointLink = (function () {
   // On startup: read the file if access is still allowed.
   async function init() {
     if (typeof window.showOpenFilePicker !== "function") return false;
-    handle = await PF.persistence.idbGet(KEY);
+    // Your own pick, or else the file the joint app opened in this browser
+    // (both pages run from file://, so they share the same remembered handles).
+    handle = (await PF.persistence.idbGet(KEY)) || (await PF.persistence.idbGet(JOINT_APP_KEY));
     if (!handle) { status = "none"; return false; }
     try {
       if ((await handle.queryPermission({ mode: "read" })) !== "granted") { status = "needs-permission"; return false; }

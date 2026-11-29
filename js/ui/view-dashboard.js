@@ -125,11 +125,17 @@ PF.views.dashboard = function (root) {
     const rerender = () => PF.app.render();
     const act = fn => () => fn().then(rerender).catch(e => { if (e.name !== "AbortError") PF.ui.toast("שגיאה: " + e.message); });
     const card = h("div", { class: "card" }, [h("h3", {}, ["חשבון משותף"])]);
+    const safety = transferSafety(shared);
+    if (safety) card.appendChild(safetyBlock(safety));
     const s = L.summary();
     if (!s) {
-      card.append(
-        h("p", { class: "sim-note", style: "margin-top:0" }, ["חבר את קובץ החשבון המשותף (joint-finance.json) כדי שהתחזית שלך תשתמש בסכום שהוא ממליץ לך להעביר. הקובץ נקרא בלבד — לא נכתב מכאן."]),
-        h("button", { class: "primary", onclick: act(L.pick) }, ["בחר את קובץ החשבון המשותף"]));
+      card.append(...[
+        h("p", { class: "sim-note", style: "margin-top:" + (safety ? "12px" : "0") }, [
+          L.status() === "needs-permission" ? "הדפדפן צריך אישור כדי לקרוא שוב את קובץ החשבון המשותף. " : "",
+          "חבר את קובץ החשבון המשותף (joint-finance.json) כדי שהתחזית שלך תשתמש בסכום שהוא ממליץ לך להעביר. הקובץ נקרא בלבד — לא נכתב מכאן."]),
+        L.status() === "needs-permission" ? h("button", { class: "primary", onclick: act(L.allow) }, ["אשר גישה לקובץ החשבון המשותף"]) : null,
+        h("button", { class: L.status() === "needs-permission" ? "ghost" : "primary", onclick: act(L.pick) }, ["בחר את קובץ החשבון המשותף"])
+      ].filter(Boolean));
       return card;
     }
     const me = L.me();
@@ -148,6 +154,7 @@ PF.views.dashboard = function (root) {
     const upcoming = !paidNow && due ? due : next ? next.amount : 0;
     const rise = last && upcoming > last.amount * 1.1 ? upcoming - last.amount : 0;
     const dbt = s.debt || {};
+    if (safety) rows.unshift(h("div", { style: "height:12px" }));
     card.append(...[
       ...rows,
       rise ? h("div", { class: "sim-banner sim-banner-bad", style: "margin-top:10px" }, [`⚠ ההעברה המומלצת עולה ב-${money(rise)} לעומת ההעברה האחרונה שלך (${money(last.amount)} ב-${PF.simulate.shortDate(last.date)}).`]) : null,
@@ -161,6 +168,63 @@ PF.views.dashboard = function (root) {
         : null
     ].filter(Boolean));
     return card;
+  }
+
+  // Can you pay the next transfer to the joint account? From the forecast
+  // (whose transfer rows follow the joint plan): your bank right before and
+  // after it, and the lowest point from then until the transfer after it.
+  function transferSafety(shared) {
+    const S = PF.simulate;
+    const res = S.projectTimeline(S.refresh(), 2);
+    const tr = res.dailyTrace;
+    const isJointTransfer = e => e.type === "transfer" && e.toAccountId === shared.id;
+    const i = tr.findIndex((e, k) => k > 0 && isJointTransfer(e));
+    if (i < 0) return null;
+    const ev = tr[i];
+    const fromBank = ev.fromAccountId === res.bankId;
+    const j = tr.findIndex((e, k) => k > i && isJointTransfer(e));
+    const end = j < 0 ? tr.length : j;
+    let low = { value: ev.bank, date: ev.date }, lowLo = ev.bank;
+    for (let k = i; k < end; k++) {
+      if (tr[k].bank < low.value) low = { value: tr[k].bank, date: tr[k].date };
+      if (tr[k].bankLo < lowLo) lowLo = tr[k].bankLo;
+    }
+    // Before the transfer too: a dip on the way there matters just as much.
+    let lowBefore = { value: tr[0].bank, date: tr[0].date };
+    for (let k = 1; k < i; k++) if (tr[k].bank < lowBefore.value) lowBefore = { value: tr[k].bank, date: tr[k].date };
+    const bank = data.accounts.find(a => a.id === res.bankId);
+    return {
+      date: ev.date, amount: ev.amount, fromBank, after: ev.bank, before: fromBank ? ev.bank + ev.amount : ev.bank,
+      low, lowLo, lowBefore, nextDate: j < 0 ? null : tr[j].date, buffer: S.settings().buffer || 0,
+      bankName: bank ? bank.name.split(" - ")[0] : "הבנק"
+    };
+  }
+
+  function safetyBlock(x) {
+    const d = PF.simulate.shortDate;
+    const row = (label, value) => h("div", { class: "kpi-breakdown-row" }, [h("span", {}, [label]), h("b", {}, [value])]);
+    const worst = Math.min(x.low.value, x.lowBefore.value);
+    // The most you could transfer and still stay at 0 (rounded down to ₪50).
+    const maxSafe = Math.max(0, Math.floor((x.amount + x.low.value) / 50) * 50);
+    const verdict = worst < 0
+      ? h("div", { class: "sim-banner sim-banner-bad", style: "margin-top:10px" }, [
+        x.lowBefore.value < 0
+          ? `⚠ לא בטוח: עוד לפני ההעברה ${x.bankName} יורד ל${money(x.lowBefore.value)} ב-${d(x.lowBefore.date)}.`
+          : `⚠ לא בטוח: אחרי ההעברה ${x.bankName} יורד ל${money(x.low.value)} ב-${d(x.low.date)}. ` +
+            (maxSafe ? `כדי לא לרדת למינוס אפשר להעביר עד ${money(maxSafe)} (חסרים ${money(x.amount - maxSafe)}) — או לדבר על זה בחשבון המשותף.` : "")
+      ])
+      : worst < x.buffer
+        ? h("div", { class: "sim-banner", style: "margin-top:10px" }, [`בסדר, אבל צפוף: ${x.bankName} נשאר מעל ₪0 אבל יורד מתחת לכרית שלך (${money(x.buffer)}) — הכי נמוך ${money(x.low.value)} ב-${d(x.low.date)}.`])
+        : h("div", { class: "fc-status ok", style: "margin-top:10px; display:inline-block" }, [`✓ בטוח: גם אחרי ההעברה נשאר מעל הכרית שלך (${money(x.buffer)})`]);
+    return h("div", {}, [
+      h("div", { class: "fc-stat-label" }, ["ההעברה הבאה שלך"]),
+      h("div", { style: "font-size:22px; font-weight:700; margin:2px 0 8px" }, [`${money(x.amount)} ב-${d(x.date)}`]),
+      row(`ב${x.bankName} לפני ההעברה`, money(x.before)),
+      row("אחרי ההעברה", money(x.after)),
+      row(`הכי נמוך עד ${x.nextDate ? `ההעברה שאחריה (${d(x.nextDate)})` : "סוף החודש הבא"}`, `${money(x.low.value)} ב-${d(x.low.date)}`),
+      x.lowLo < x.low.value - 1 ? row("במקרה פחות טוב", money(x.lowLo)) : null,
+      verdict
+    ]);
   }
 
   function kpiTile(iconName, label, value, breakdown) {
