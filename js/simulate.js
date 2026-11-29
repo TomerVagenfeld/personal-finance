@@ -439,9 +439,33 @@ PF.simulate = (function () {
     if (shared) {
       const lastJoint = data.transactions.filter(t => t.type === "transfer" && t.toAccountId === shared.id && t.fromAccountId === bank.id &&
         t.date > addDays(H.today, -62)).sort((a, b) => (a.date < b.date ? 1 : -1))[0];
-      if (lastJoint) push({ key: "fix|joint", kind: "fixed", type: "transfer", label: `העברה קבועה ל${shared.name}`,
+      // Your share as the joint app plans it (PF.jointLink reads its summary);
+      // otherwise the last transfer, as before.
+      const planned = !PF.isJoint && PF.jointLink ? PF.jointLink.myMonths() : null;
+      const paidThisMonth = lastJoint && lastJoint.date.slice(0, 7) === cur;
+      if (planned && planned.length) {
+        const s = PF.jointLink.fresh();
+        const todayDay = Number(H.today.slice(8, 10));
+        const label = `העברה ל${shared.name}`;
+        const note = `לפי התחזית בחשבון המשותף (עודכן ${shortDate(s.asOf)})`;
+        const due = (s.dueNow || {})[PF.jointLink.me()];
+        if (due && !paidThisMonth) push({ key: "fix|joint|due", kind: "fixed", type: "transfer", label, amount: due, recurring: false,
+          day: Math.min(daysInMonth(cur), Math.max(s.day || 1, todayDay + 1)), fromAccountId: bank.id, toAccountId: shared.id,
+          note: `${note} · החלק שלך החודש` });
+        const months = planned.filter(m => m.month > cur || (m.month === cur && !paidThisMonth));
+        const runs = [];
+        // The current month is a run of its own (its day may be moved to tomorrow).
+        months.forEach(m => { const r = runs[runs.length - 1]; if (r && r.amount === m.amount && r.start !== cur) r.len++; else runs.push({ start: m.month, amount: m.amount, len: 1 }); });
+        runs.forEach((r, i) => {
+          if (!r.amount) return;
+          push({ key: "fix|joint|" + r.start, kind: "fixed", type: "transfer", label, amount: r.amount, month: r.start,
+            durationMonths: i === runs.length - 1 ? undefined : r.len,
+            day: r.start === cur ? Math.min(daysInMonth(cur), Math.max(s.day || 1, todayDay + 1)) : (s.day || 1),
+            fromAccountId: bank.id, toAccountId: shared.id, note });
+        });
+      } else if (lastJoint) push({ key: "fix|joint", kind: "fixed", type: "transfer", label: `העברה קבועה ל${shared.name}`,
         amount: lastJoint.amount, day: Number(lastJoint.date.slice(8, 10)), fromAccountId: bank.id, toAccountId: shared.id,
-        note: `לפי ההעברה האחרונה (${shortDate(lastJoint.date)})` });
+        note: `לפי ההעברה האחרונה (${shortDate(lastJoint.date)})` + (PF.jointLink && PF.jointLink.summary() ? ` · התחזית מהחשבון המשותף ישנה מ-${PF.jointLink.STALE_DAYS} ימים` : "") });
     }
 
     const loanCat = catByName("הלוואה", "expense");

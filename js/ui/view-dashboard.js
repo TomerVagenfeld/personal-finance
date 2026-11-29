@@ -113,6 +113,55 @@ PF.views.dashboard = function (root) {
   if (bitAcc) statsGrid.appendChild(kpiTile("bit", bitAcc.name, PF.accounts.balance(bitAcc.id)));
 
   root.appendChild(h("div", { class: "card" }, [h("h2", {}, ["סקירה כללית"]), statsGrid]));
+  const jointCard = jointLinkCard();
+  if (jointCard) root.appendChild(jointCard);
+
+  // The joint account, as its own app plans it (PF.jointLink): what you
+  // transferred this month, what's recommended next, the debt between you.
+  function jointLinkCard() {
+    const L = PF.jointLink;
+    const shared = data.accounts.find(a => a.type === "shared_bank");
+    if (!L || !shared || !PF.persistence.supportsFS) return null;
+    const rerender = () => PF.app.render();
+    const act = fn => () => fn().then(rerender).catch(e => { if (e.name !== "AbortError") PF.ui.toast("שגיאה: " + e.message); });
+    const card = h("div", { class: "card" }, [h("h3", {}, ["חשבון משותף"])]);
+    const s = L.summary();
+    if (!s) {
+      card.append(
+        h("p", { class: "sim-note", style: "margin-top:0" }, ["חבר את קובץ החשבון המשותף (joint-finance.json) כדי שהתחזית שלך תשתמש בסכום שהוא ממליץ לך להעביר. הקובץ נקרא בלבד — לא נכתב מכאן."]),
+        h("button", { class: "primary", onclick: act(L.pick) }, ["בחר את קובץ החשבון המשותף"]));
+      return card;
+    }
+    const me = L.me();
+    const cur = PF.simulate.currentMonth();
+    const label = m => PF.simulate.monthLabel(m);
+    const mine = data.transactions.filter(t => t.type === "transfer" && t.toAccountId === shared.id).sort((a, b) => (a.date < b.date ? 1 : -1));
+    const paidNow = mine.filter(t => t.date.slice(0, 7) === cur).reduce((sum, t) => sum + t.amount, 0);
+    const last = mine[0];
+    const byMonth = s.byMonth.map(m => ({ month: m.month, amount: m[me] || 0 }));
+    const due = (s.dueNow || {})[me] || (byMonth.find(m => m.month === cur) || {}).amount || 0;
+    const next = byMonth.find(m => m.month > cur);
+    const rows = [];
+    rows.push(h("div", { class: "kpi-breakdown-row" }, [h("span", {}, [label(cur)]),
+      h("b", {}, [paidNow ? `העברת ${money(paidNow)}` : due ? `עוד לא העברת — מומלץ ${money(due)} עד ה-${s.day}` : "—"])]));
+    if (next) rows.push(h("div", { class: "kpi-breakdown-row" }, [h("span", {}, [label(next.month)]), h("b", {}, [money(next.amount)])]));
+    const upcoming = !paidNow && due ? due : next ? next.amount : 0;
+    const rise = last && upcoming > last.amount * 1.1 ? upcoming - last.amount : 0;
+    const dbt = s.debt || {};
+    card.append(...[
+      ...rows,
+      rise ? h("div", { class: "sim-banner sim-banner-bad", style: "margin-top:10px" }, [`⚠ ההעברה המומלצת עולה ב-${money(rise)} לעומת ההעברה האחרונה שלך (${money(last.amount)} ב-${PF.simulate.shortDate(last.date)}).`]) : null,
+      dbt.from && dbt.amount >= 1 ? h("p", { class: "sim-note", style: "margin:10px 0 0" }, [`${L.personName(dbt.from)} חייב/ת ל${L.personName(dbt.to)} ${money(dbt.amount)}`]) : null,
+      h("p", { class: "sim-note", style: "font-size:12px; margin:8px 0 0" }, [
+        `לפי התחזית בחשבון המשותף, עודכן ${PF.simulate.shortDate(s.asOf)}.`,
+        L.ageDays() > L.STALE_DAYS ? ` ישן מ-${L.STALE_DAYS} ימים — התחזית שלך חוזרת להעברה האחרונה עד שהחשבון המשותף ייפתח שוב.` : " התחזית שלך משתמשת בסכומים האלה."
+      ]),
+      L.status() === "needs-permission" || L.status() === "error"
+        ? h("button", { class: "small", style: "margin-top:8px", onclick: act(L.allow) }, ["רענן מהחשבון המשותף"])
+        : null
+    ].filter(Boolean));
+    return card;
+  }
 
   function kpiTile(iconName, label, value, breakdown) {
     return h("div", { class: "kpi-tile" }, [

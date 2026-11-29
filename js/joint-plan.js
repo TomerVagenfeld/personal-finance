@@ -201,10 +201,60 @@ PF.jointPlan = (function () {
     return items.concat(rows);
   }
 
-  return { plan, adjustEstimates, finalizeEstimates, usesBaseline, historyDays, isContributionRow, last: () => last };
+  // ---- summary for the personal app ----------------------------------------------
+  // Saved inside the joint file (data.summary) so each personal app can read
+  // its owner's share without opening the whole joint app:
+  //   byMonth  what each of you should transfer, month by month (from the
+  //            first month not yet paid);
+  //   dueNow   this month, for whoever hasn't transferred while the other
+  //            already did (their share of what the other put in);
+  //   paid     what each of you transferred this month; debt between you.
+  function summary() {
+    S().refresh();
+    const p = last;
+    if (!p) return null;
+    const people = PF.joint.people();
+    const dbt = PF.joint.debt();
+    const cur = S().currentMonth();
+    const dueNow = {};
+    if (p.paidThisMonth > 0) {
+      people.forEach(person => {
+        if (p.contributed[person.id]) return;
+        const others = people.filter(o => o.id !== person.id);
+        const paidByOthers = others.reduce((s, o) => s + (p.contributed[o.id] || 0), 0);
+        const shareOthers = others.reduce((s, o) => s + (J().split[o.id] || 0), 0);
+        if (paidByOthers && shareOthers) dueNow[person.id] = r2(paidByOthers * (J().split[person.id] || 0) / shareOthers);
+      });
+    }
+    return {
+      asOf: PF.todayStr(), day: p.day, startMonth: p.startMonth,
+      people: people.map(x => ({ id: x.id, name: x.name })),
+      byMonth: p.months.map(m => ({ month: m.month, ...m.perPerson })),
+      dueNow, paid: { month: cur, ...p.contributed },
+      debt: { from: dbt.from, to: dbt.to, amount: dbt.amount },
+      routine: p.routine, cushion: p.cushion
+    };
+  }
+  // Called before every save of the joint file.
+  function beforeSave(data) {
+    try { const s = summary(); if (s) data.summary = s; } catch (e) { console.error("summary", e); }
+  }
+  // When opening the app: refresh a summary that's out of date (from another
+  // day, or numbers changed since), so the personal app never reads a stale one.
+  function keepSummaryFresh() {
+    if (!PF.persistence.hasHandle()) return;
+    const s = summary();
+    if (!s) return;
+    const old = PF.store.data.summary;
+    const strip = x => JSON.stringify({ ...x, asOf: null });
+    if (!old || old.asOf !== s.asOf || strip(old) !== strip(s)) { PF.store.data.summary = s; PF.store.touch(); }
+  }
+
+  return { plan, adjustEstimates, finalizeEstimates, usesBaseline, historyDays, isContributionRow, summary, beforeSave, keepSummaryFresh, last: () => last };
 })();
 
 if (PF.isJoint) {
   PF.profile.adjustEstimates = PF.jointPlan.adjustEstimates;
   PF.profile.finalizeEstimates = PF.jointPlan.finalizeEstimates;
+  PF.profile.beforeSave = PF.jointPlan.beforeSave;
 }

@@ -12,6 +12,9 @@ PF.IMPORT_RENAMES = [
   { payee: /^paybox$/i, amount: 430, rename: "שרי", category: "העברות אישיות" }
 ];
 
+// Who you are in the joint file (PF.jointLink reads your share of the plan).
+PF.JOINT_PERSON = "tomer";
+
 // Expected monthly university-work pay (from Dec 2026 on); used by quick-add
 // and by the forecast.
 PF.UNIVERSITY_WORK_AMOUNT = 2973.6;

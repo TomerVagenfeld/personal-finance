@@ -203,6 +203,7 @@ PF.jointUI = (function () {
     const data = PF.store.data;
     const bank = J().jointBank();
     if (!bank) { root.appendChild(h("div", { class: "card" }, [h("p", { class: "empty-state" }, ["אין חשבון משותף בקובץ."])])); return; }
+    PF.jointPlan.keepSummaryFresh();
     const plan = currentPlan();
     const cur = PF.simulate.currentMonth();
     const balance = PF.accounts.balance(bank.id);

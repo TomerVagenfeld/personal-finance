@@ -32,13 +32,19 @@ PF.app = (function () {
     // on every store change would remount the current view and wipe that
     // kind of in-progress, not-yet-saved local state.
 
-    PF.persistence.tryReopenLast().then(result => {
+    // Personal app: the joint file's summary (read-only), before the first render.
+    const link = PF.jointLink ? PF.jointLink.init().catch(() => false) : Promise.resolve(false);
+    Promise.all([PF.persistence.tryReopenLast(), link]).then(() => {
       render();
     });
 
     // Changes saved elsewhere (another tab, the other computer, the other
     // person in the joint app) are merged in when this tab comes back.
-    const recheck = () => { if (document.visibilityState === "visible") PF.persistence.checkForChanges(); };
+    const recheck = () => {
+      if (document.visibilityState !== "visible") return;
+      PF.persistence.checkForChanges();
+      if (PF.jointLink) PF.jointLink.check().then(changed => { if (changed && PF.store.data && ["dashboard", "simulate"].includes(currentRoute)) render(); });
+    };
     window.addEventListener("focus", recheck);
     document.addEventListener("visibilitychange", recheck);
   }
