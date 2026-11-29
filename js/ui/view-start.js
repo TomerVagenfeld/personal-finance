@@ -21,7 +21,9 @@ PF.views.start = function (root) {
     h("div", { class: "row" }, [
       remembered ? h("button", { class: "primary", onclick: onReopen }, [`פתח את ${remembered}`]) : null,
       P.supportsFS ? h("button", { class: remembered ? "ghost" : "primary", onclick: onOpen }, [remembered ? "בחר קובץ אחר" : "בחר את הקובץ"]) : null,
-      h("button", { class: "ghost", onclick: onCreate }, ["צור קובץ נתונים חדש"]),
+      // Joint app: the shared file already exists; a second one would split
+      // your data in two.
+      PF.isJoint && P.supportsFS ? null : h("button", { class: "ghost", onclick: onCreate }, ["צור קובץ נתונים חדש"]),
       !P.supportsFS ? h("label", { class: "ghost", style: "cursor:pointer" }, [
         "טען קובץ (fallback)",
         h("input", { type: "file", accept: "application/json", style: "display:none", onchange: onUpload })

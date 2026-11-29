@@ -69,7 +69,7 @@ PF.loans = {
   // be a bookkeeping correction (a stale starting estimate, an average that
   // didn't match the lender's real schedule) than an actual payment that
   // just happened — confirmed by a real case where this wrongly deducted
-  // ~₪4,069 from the user's bank balance for money that never left it. A
+  // a few thousand shekels from the user's bank balance for money that never left it. A
   // real loan payment already gets captured normally (imported as its own
   // expense transaction, or the Simulate view's own estimate) — if the user
   // separately knows they made an extra, not-yet-logged real payment, that

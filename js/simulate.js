@@ -5,11 +5,12 @@ window.PF = window.PF || {};
 //
 // How the expected items are built (rebuilt from your real data on every
 // render, so a new import is reflected right away):
-//   - income: scholarship (fixed 3,000 on the 1st + 4,500 on the 10th), the
-//     expected university-work pay (PF.UNIVERSITY_WORK_AMOUNT), tutoring as one monthly
+//   - income: the scholarship parts (PF.SCHOLARSHIP_PARTS), the expected
+//     university-work pay (PF.UNIVERSITY_WORK_AMOUNT) — both set in
+//     js/personal-income.js — and tutoring as one monthly
 //     row (cash + Bit) at its average monthly rate;
 //   - fixed: anything charged every month at a similar amount (insurance,
-//     subscriptions, שרי...), the monthly transfer to the joint account, each
+//     subscriptions, regular personal payments...), the monthly transfer to the joint account, each
 //     loan until it's paid off, and card bills that only appear on the bank
 //     statement (no purchase data);
 //   - installments: each active plan until its last payment;
@@ -379,10 +380,8 @@ PF.simulate = (function () {
     const catByName = (n, kind) => PF.categories.findByName(n, kind);
     if (!PF.isJoint) {
     const scholarship = catByName("מלגה", "income");
-    push({ key: "inc|scholarship-a", kind: "income", type: "income", label: "מלגה (חלק א')", amount: 3000, day: 1,
-      accountId: bank.id, categoryId: scholarship && scholarship.id, note: "קבוע" });
-    push({ key: "inc|scholarship-b", kind: "income", type: "income", label: "מלגה (חלק ב')", amount: 4500, day: PF.CARD_BILLING_DAY,
-      accountId: bank.id, categoryId: scholarship && scholarship.id, note: "קבוע" });
+    PF.SCHOLARSHIP_PARTS.forEach(p => push({ key: p.key, kind: "income", type: "income", label: p.label, amount: p.amount, day: p.day,
+      accountId: bank.id, categoryId: scholarship && scholarship.id, note: "קבוע" }));
 
     const workCat = catByName("עבודה באוניברסיטה", "income");
     const workRows = workCat ? data.transactions.filter(t => t.type === "income" && t.categoryId === workCat.id && !isAdjustment(t) &&
@@ -391,7 +390,7 @@ PF.simulate = (function () {
     // lower and aren't representative); the payday and account come from
     // the latest payment.
     const lastWork = workRows.find(t => t.date > addDays(H.today, -75));
-    push({ key: "inc|work", kind: "income", type: "income", label: "עבודה באוניברסיטה",
+    if (PF.UNIVERSITY_WORK_AMOUNT) push({ key: "inc|work", kind: "income", type: "income", label: "עבודה באוניברסיטה",
       amount: PF.UNIVERSITY_WORK_AMOUNT, day: lastWork ? Number(lastWork.date.slice(8, 10)) : 1,
       accountId: lastWork ? lastWork.accountId : bank.id, categoryId: workCat && workCat.id,
       note: `צפי קבוע: בערך ${money(PF.UNIVERSITY_WORK_AMOUNT)} בחודש` + (lastWork ? ` (האחרון: ${money(lastWork.amount)} ב-${shortDate(lastWork.date)})` : "") });

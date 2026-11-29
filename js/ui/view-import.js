@@ -49,14 +49,11 @@ PF.views.import = function (root) {
 
   // Known renames applied BEFORE dedupe hashing, so a re-import of the same
   // period still matches what's already stored under the new name. The
-  // ₪430 PayBox charge is a recurring personal payment to שרי, not a
-  // merchant purchase — give it her name and the personal-transfers category
-  // right away instead of leaving every future import of it generic.
+  // rules themselves are personal (PF.IMPORT_RENAMES, js/personal-only.js).
   function normalizeRow(row) {
-    if (/^paybox$/i.test((row.payee || "").trim()) && Math.abs(row.amount) === 430) {
-      return { ...row, payee: "שרי", categoryNameSuggestion: "העברות אישיות" };
-    }
-    return row;
+    const payee = (row.payee || "").trim();
+    const rule = (PF.IMPORT_RENAMES || []).find(r => r.payee.test(payee) && (r.amount == null || Math.abs(row.amount) === r.amount));
+    return rule ? { ...row, payee: rule.rename, categoryNameSuggestion: rule.category } : row;
   }
 
   // The card named in a single-card statement's title (last 4 digits), found

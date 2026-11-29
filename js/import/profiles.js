@@ -40,7 +40,7 @@ PF.importProfiles = (function () {
           // A new credit purchase ("רכישה בקרדיט") first shows up as payment
           // 0 of N with no billed amount — nothing is charged this cycle. The
           // transaction-amount fallback below (meant for pending rows) would
-          // otherwise count the FULL purchase price (e.g. 8,021 ₪) as spent.
+          // otherwise count the FULL purchase price as spent.
           if (billedBlank && /תשלום 0 מתוך/.test(notes)) continue;
           const amount = !billedBlank ? Number(billed) : Number(txnAmt);
           if (!amount || isNaN(amount)) continue;
@@ -57,9 +57,9 @@ PF.importProfiles = (function () {
       return out;
     },
     cardInfo: cardInfoFromTitle,
-    // The statement's own "עסקאות לחיוב ב-10/12/2026: 5,692.96 ₪" line — the
+    // The statement's own "עסקאות לחיוב ב-DD/MM/YYYY: N ₪" line — the
     // card company's figure for the upcoming bill so far — plus the optional
-    // "עסקאות בתהליך קליטה 320.08 ₪" line (purchases still being processed,
+    // "עסקאות בתהליך קליטה N ₪" line (purchases still being processed,
     // which land on the same bill).
     billTotal(wb) {
       const num = s => Number(s.replace(/,/g, ""));
