@@ -1,16 +1,22 @@
 window.PF = window.PF || {};
 PF.views = PF.views || {};
 
-// Insights: learning from what already happened (see PF.insights). Top to
-// bottom: charges worth checking, this month so far vs. a typical month,
-// where each month's money went, plan vs. actual, recurring charges, and
-// which months/cards have missing data.
+// Insights: learning from what already happened (see PF.insights), laid out
+// like the Forecast page:
+// - a hero: this month so far, spent vs. where a typical month would be by now;
+// - "to handle": charges worth checking, household purchases to claim back
+//   from the joint account, statements that look missing — or a single
+//   "nothing to handle" line;
+// - four stat cards, one number each, details on demand;
+// - tabs for the deeper views: this month by category, where the money went,
+//   plan vs. actual, recurring charges, and data coverage.
 PF.views.insights = function (root) {
   const { h, money } = PF.ui;
   const I = PF.insights;
   const S = PF.simulate;
-  const signed = n => (n > 0 ? "+" : "") + money(n);
+  const HH = PF.household;
   const monthShort = m => S.monthLabel(m).replace(/ 20(\d\d)$/, " $1");
+  const num = text => h("span", { class: "fc-num" }, [text]);
 
   if (!PF.store.data.transactions.length) {
     root.appendChild(h("div", { class: "card" }, [h("p", { class: "empty-state" }, ["אין עדיין תנועות."])]));
@@ -19,199 +25,375 @@ PF.views.insights = function (root) {
   S.refresh();
   I.ensureSnapshot();
 
-  // --- Alerts ------------------------------------------------------------------
-  const alerts = I.chargeAlerts();
-  if (alerts.length) {
-    root.appendChild(h("div", { class: "card sim-banner sim-banner-bad" }, [
-      h("h3", { style: "margin-top:0" }, [`⚠️ חיובים ששווה לבדוק (${alerts.length})`]),
-      ...alerts.map(a => h("div", { class: "scenario-row" }, [
-        h("span", { class: "grow" }, [h("b", {}, [`${a.payee} · ${money(a.amount)} · ${S.shortDate(a.date)}`]), h("span", { class: "sim-note", style: "font-size:13px" }, [a.text])]),
-        h("button", { class: "small", onclick: () => { I.dismissAlert(a.id); PF.app.render(); } }, ["בדקתי, תקין"])
-      ]))
-    ]));
-  }
-
-  // --- Household purchases (see js/household.js) ---------------------------------
-  root.appendChild(householdCard());
-
-  function householdCard() {
-    const HH = PF.household;
-    const j = HH.sinceJoint();
-    const today = PF.todayStr();
-    const ex = HH.excludedIn(S.addDays(today, -90), today);
-    const before = ex.rows.filter(t => !j.since || t.date < j.since);
-    const claimBtn = t => h("button", { class: "small", onclick: () => { HH.setClaimed([t.id], !t.householdClaimed); PF.app.render(); } }, [t.householdClaimed ? "בטל" : "הוחזר לי"]);
-    const personalBtn = t => h("button", { class: "small ghost", title: "לא קנייה לבית — להחזיר לחישוב ההוצאות שלך", onclick: () => { HH.setTag(t.id, false); PF.app.render(); } }, ["אישי"]);
-    const rowOf = t => h("tr", {}, [
-      h("td", {}, [S.shortDate(t.date)]),
-      h("td", {}, [t.payee || "-", HH.byRule(t) ? h("span", { class: "sim-note" }, ["לפי שם החנות"]) : null]),
-      h("td", { class: "amount" }, [money(t.amount)]),
-      h("td", { style: "white-space:nowrap" }, [claimBtn(t), " ", personalBtn(t)])
-    ]);
-    return h("div", { class: "card" + (j.open.length ? " sim-banner sim-banner-bad" : "") }, [
-      h("div", { class: "row", style: "justify-content:space-between; align-items:baseline" }, [
-        h("h3", { style: "margin-top:0" }, ["🏠 קניות לבית מהכסף שלך"]),
-        j.open.length ? h("span", { class: "sim-section-total" }, [`${money(j.openTotal)} לקבל מהמשותף`]) : null
-      ]),
-      h("p", { class: "sim-note", style: "font-size:13px" }, [
-        j.since
-          ? `מאז ${S.shortDate(j.since)} החשבון המשותף משלם על הבית. קניות לבית שעדיין יצאו מהכרטיס או מהמזומן שלך מופיעות כאן — את הכסף אפשר לקבל בחזרה מהמשותף. `
-          : "עוד אין העברה לחשבון המשותף, אז אין ממתי לספור. ",
-        `קנייה נחשבת "לבית" אם סימנת אותה ככזו ברשימת התנועות, או אם שם החנות ברשימה בהגדרות (סופרמרקטים). `,
-        ex.total ? `התחזית לא סופרת קניות לבית: ב-90 הימים האחרונים ${money(ex.total)} (כ-${money(ex.total / 3)} לחודש), כי ההעברה החודשית למשותף כבר מכסה אותן.` : ""
-      ]),
-      j.open.length
-        ? h("div", { class: "table-scroll" }, [h("table", {}, [
-            h("thead", {}, [h("tr", {}, ["תאריך", "", "סכום", ""].map(t => h("th", {}, [t])))]),
-            h("tbody", {}, j.open.map(rowOf))
-          ])])
-        : j.since ? h("p", { class: "empty-state", style: "margin:6px 0" }, ["✓ אין קניות לבית מהכסף שלך מאז שהמשותף נפתח."]) : null,
-      j.open.length > 1 ? h("button", { class: "small", onclick: () => { HH.setClaimed(j.open.map(t => t.id), true); PF.app.render(); } }, [`סמן את כולן כהוחזרו (${money(j.openTotal)})`]) : null,
-      j.claimed.length ? h("p", { class: "sim-note", style: "font-size:13px" }, [`כבר הוחזרו: ${j.claimed.map(t => `${t.payee} ${money(t.amount)}`).join(" · ")}`]) : null,
-      before.length ? h("details", { style: "margin-top:8px" }, [
-        h("summary", { style: "cursor:pointer" }, [`קניות לבית לפני המשותף שלא נספרות בתחזית (${before.length}, ${money(before.reduce((s, t) => s + t.amount, 0))})`]),
-        h("div", { class: "table-scroll" }, [h("table", {}, [h("tbody", {}, before.sort((a, b) => (a.date < b.date ? 1 : -1)).map(t => h("tr", {}, [
-          h("td", {}, [S.shortDate(t.date)]),
-          h("td", {}, [t.payee || "-", HH.byRule(t) ? h("span", { class: "sim-note" }, ["לפי שם החנות"]) : null]),
-          h("td", { class: "amount" }, [money(t.amount)]),
-          h("td", {}, [personalBtn(t)])
-        ])))])])
-      ]) : null
-    ]);
-  }
-
-  // --- This month so far -----------------------------------------------------------
-  const so = I.monthSoFar();
-  const pacePct = Math.round(so.pace * 100);
-  const expectedByNow = so.totalTypical * so.pace;
-  const bar = (spent, typical) => {
-    const ratio = typical > 0 ? spent / typical : (spent > 0 ? 2 : 0);
-    const over = spent > typical * so.pace * 1.1 && spent - typical * so.pace > 50;
-    return h("div", { class: "ins-bar", title: `${Math.round(ratio * 100)}% מחודש רגיל` }, [
-      h("div", { class: "ins-bar-fill" + (ratio > 1 ? " over" : over ? " warn" : ""), style: `width:${Math.min(100, ratio * 100)}%` }),
-      h("div", { class: "ins-bar-pace", style: `inset-inline-start:${pacePct}%` })
-    ]);
-  };
-  root.appendChild(h("div", { class: "card" }, [
-    h("h3", {}, [`${S.monthLabel(so.month)} עד עכשיו`]),
-    h("p", { class: "sim-intro" }, [
-      `עברו ${pacePct}% מהחודש. הוצאת ${money(so.totalSpent)}; בחודש רגיל בשלב הזה ${money(expectedByNow)} (ובכל החודש ${money(so.totalTypical)}). `,
-      `הכנסות עד עכשיו: ${money(so.incomeSoFar)}; לפי התחזית נכנסים כ-${money(so.incomeTypical)} בחודש. `,
-      "\"חודש רגיל\" = ממוצע 90 הימים האחרונים. הקו האנכי בכל פס = איפה אמורים להיות היום. הוצאות בכרטיס מופיעות רק אחרי ייבוא קובץ הכרטיס."
-    ]),
-    h("div", { class: "table-scroll" }, [h("table", {}, [
-      h("thead", {}, [h("tr", {}, ["קטגוריה", "עד עכשיו", "חודש רגיל", ""].map(t => h("th", {}, [t])))]),
-      h("tbody", {}, so.rows.map(r => h("tr", {}, [
-        h("td", {}, [r.name, r.rows && r.rows.length ? h("span", { class: "sim-note" }, [r.rows.map(t => `${t.payee} ${money(t.amount)}`).join(" · ")]) : null]),
-        h("td", { class: "amount" }, [money(r.spent)]),
-        h("td", { class: "amount sim-note", style: "font-size:13px" }, [money(r.typical)]),
-        h("td", { style: "width:40%; min-width:140px" }, [bar(r.spent, r.typical)])
-      ])))
-    ])])
-  ]));
-
-  // --- Where the money went --------------------------------------------------------
-  const flows = I.monthlyFlows(6);
-  const PARTS = [
-    ["fixed", "קבועים (מנויים, ביטוחים, הלוואה)", "#7c3aed"],
-    ["everyday", "שוטפות", "#dc2626"],
-    ["big", "גדולות (500+)", "#f97316"],
-    ["installments", "תשלומים", "#a16207"],
-    ["household", "קניות לבית מהכסף שלך", "#0f766e"],
-    ["toShared", "לחשבון המשותף", "#64748b"],
-    ["toOthers", "לאנשים אחרים", "#0ea5e9"]
+  const persisted = PF.ui.persistentObject("pf_insights_prefs_v1", { tab: "month" });
+  const prefs = persisted.state;
+  const TABS = [
+    ["month", "החודש לפי קטגוריה"],
+    ["flows", "לאן הלך הכסף"],
+    ["plan", "תכנון מול ביצוע"],
+    ["subs", "חיובים קבועים"],
+    ["coverage", "כיסוי נתונים"]
   ];
-  root.appendChild(h("div", { class: "card" }, [
-    h("h3", {}, ["לאן הלך הכסף"]),
-    h("p", { class: "sim-note", style: "font-size:13px" }, ["לפי תאריך הקנייה (לא היום שבו זה ירד מהבנק). הקו הירוק: כמה נכנס. מה שמעל הקו יצא יותר ממה שנכנס. ⚠ = חסרים נתונים בחודש הזה (ראו \"כיסוי נתונים\" למטה)."]),
-    h("div", { class: "chart-wrap" }, [h("canvas", { id: "ins-flow-chart" })]),
-    h("div", { class: "table-scroll", style: "margin-top:12px" }, [h("table", {}, [
-      h("thead", {}, [h("tr", {}, ["", ...flows.map(f => monthShort(f.month) + (f.partial ? " (עד היום)" : "") + (f.coverageWarning.length ? " ⚠" : ""))].map(t => h("th", {}, [t])))]),
-      h("tbody", {}, [
-        h("tr", {}, [h("td", {}, [h("b", {}, ["נכנס"])]), ...flows.map(f => h("td", { class: "amount income" }, [money(f.income)]))]),
-        ...PARTS.map(([k, label]) => h("tr", {}, [h("td", {}, [label]), ...flows.map(f => h("td", { class: "amount" }, [f[k] ? money(f[k]) : "—"]))])),
-        h("tr", {}, [h("td", {}, [h("b", {}, ["נשאר / חסר"])]), ...flows.map(f => h("td", { class: "amount " + (f.net < 0 ? "expense" : "income") }, [signed(f.net)]))])
-      ])
-    ])])
-  ]));
+  if (!TABS.some(([k]) => k === prefs.tab)) prefs.tab = "month";
 
-  // --- Plan vs actual -------------------------------------------------------------------
+  // Everything the page shows, computed once.
+  const so = I.monthSoFar();
+  const flows = I.monthlyFlows(6);
   const pva = I.planVsActual(4);
-  root.appendChild(h("div", { class: "card" }, [
-    h("h3", {}, ["תכנון מול ביצוע"]),
-    h("p", { class: "sim-note", style: "font-size:13px" }, ["\"תוכנן\" = מה שהממוצעים אמרו בתחילת החודש: תחזית שנשמרה בתחילת החודש, ואם אין כזו — חישוב לאחור, כאילו התחזית רצה ביום שלפני החודש. מכאן והלאה תחזית נשמרת אוטומטית בכל תחילת חודש (עד ה-10). בלי הוצאות בתשלומים."]),
-    h("div", { class: "table-scroll" }, [h("table", {}, [
-      h("thead", {}, [h("tr", {}, ["חודש", "הוצאות: תוכנן", "בפועל", "הפרש", "הכנסות: תוכנן", "בפועל", "סה\"כ בסוף החודש: צפי / בפועל", "הפערים הגדולים"].map(t => h("th", {}, [t])))]),
-      h("tbody", {}, pva.map(m => h("tr", {}, [
-        h("td", {}, [monthShort(m.month) + (m.partial ? " (עד היום)" : ""),
-          h("span", { class: "sim-note" }, [m.plan.source === "snapshot" ? `תחזית מ-${S.shortDate(m.plan.takenAt)}` : m.plan.weak ? "חישוב לאחור · מעט נתונים לפני החודש" : "חישוב לאחור"])]),
-        h("td", { class: "amount" }, [money(m.planExpense)]),
-        h("td", { class: "amount" }, [money(m.actualExpense)]),
-        h("td", { class: "amount " + (m.actualExpense > m.planExpense ? "expense" : "income") }, [signed(m.actualExpense - m.planExpense)]),
-        h("td", { class: "amount" }, [m.planIncome == null ? "—" : money(m.planIncome)]),
-        h("td", { class: "amount" }, [money(m.actualIncome)]),
-        h("td", { class: "amount" }, [m.endActual == null ? "—" : `${m.endPredicted == null ? "—" : money(m.endPredicted)} / ${money(m.endActual)}`]),
-        h("td", { style: "white-space:normal; min-width:220px" }, [m.gaps.slice(0, 3).map(g => `${g.name} ${signed(g.diff)}`).join(" · ") || "—"])
-      ])))
-    ])])
-  ]));
-
-  // --- Recurring charges -----------------------------------------------------------------
   const subs = I.subscriptions();
   const subsTotal = subs.reduce((s, x) => s + x.amount, 0);
-  root.appendChild(h("div", { class: "card" }, [
-    h("div", { class: "row", style: "justify-content:space-between; align-items:baseline" }, [
-      h("h3", {}, ["מנויים וחיובים קבועים"]),
-      h("span", { class: "sim-section-total" }, [`${money(subsTotal)} לחודש`])
-    ]),
-    h("p", { class: "sim-note", style: "font-size:13px" }, ["זוהו אוטומטית: חיובים שחוזרים כל חודש בסכום דומה ב-90 הימים האחרונים (בלי הלוואות ותשלומים). חסר כאן משהו או שיש משהו מיותר? זה בדיוק מה שהתחזית מניחה."]),
-    subs.length ? h("div", { class: "table-scroll" }, [h("table", {}, [
-      h("thead", {}, [h("tr", {}, ["", "בחודש", "חיוב בודד", "מאיפה", "חיוב אחרון"].map(t => h("th", {}, [t])))]),
-      h("tbody", {}, subs.map(s => h("tr", {}, [
-        h("td", {}, [s.name]),
-        h("td", { class: "amount" }, [money(s.amount)]),
-        h("td", { class: "amount sim-note", style: "font-size:13px" }, [s.perCharge !== s.amount ? `${money(s.perCharge)} × ${Math.round(s.amount / s.perCharge)}` : ""]),
-        h("td", {}, [s.source]),
-        h("td", {}, [s.lastDate ? S.shortDate(s.lastDate) : ""])
-      ])))
-    ])]) : h("p", { class: "empty-state" }, ["לא זוהו חיובים קבועים."])
-  ]));
-
-  // --- Data coverage -----------------------------------------------------------------------
   const cov = I.coverage(6);
-  const missingCount = cov.rows.reduce((s, r) => s + r.cells.filter(c => c.missing).length, 0);
-  root.appendChild(h("div", { class: "card" }, [
-    h("h3", {}, ["כיסוי נתונים"]),
-    h("p", { class: "sim-note", style: "font-size:13px" }, [
-      "כמה תנועות יש לכל כרטיס וחשבון בכל חודש. ",
-      missingCount
-        ? `אדום = חודש בלי תנועות באמצע תקופה שיש בה נתונים — כנראה קובץ שלא יובא (${missingCount}). כתום = הרבה פחות מהרגיל. ממוצעים מחודשים כאלה פחות אמינים.`
-        : "לא נמצאו חורים בתקופה שיש בה נתונים."
-    ]),
-    h("div", { class: "table-scroll" }, [h("table", { class: "ins-coverage" }, [
-      h("thead", {}, [h("tr", {}, ["", ...cov.months.map(monthShort)].map(t => h("th", {}, [t])))]),
-      h("tbody", {}, cov.rows.map(r => h("tr", {}, [
-        h("td", {}, [r.name]),
-        ...r.cells.map(c => h("td", { class: c.missing ? "ins-missing" : c.low ? "ins-low" : "" }, [c.count ? String(c.count) : c.missing ? "חסר" : "—"]))
-      ])))
-    ])])
-  ]));
+  const alerts = I.chargeAlerts();
+  const joint = HH.sinceJoint();
+  const fullFlows = flows.filter(f => !f.partial);
+  const lastFull = fullFlows[fullFlows.length - 1];
+  const lastPva = pva.filter(m => !m.partial).pop();
 
-  requestAnimationFrame(() => {
-    PF.dashboard.renderOrUpdate("ins-flow-chart", {
+  const PARTS = [
+    ["fixed", "קבועים", "מנויים, ביטוחים, הלוואה", "#7c3aed"],
+    ["everyday", "שוטפות", "", "#dc2626"],
+    ["big", "גדולות", "500 ₪ ומעלה", "#f97316"],
+    ["installments", "תשלומים", "", "#a16207"],
+    ["household", "קניות לבית", "מהכסף שלך", "#0f766e"],
+    ["toShared", "לחשבון המשותף", "", "#64748b"],
+    ["toOthers", "לאנשים אחרים", "", "#0ea5e9"]
+  ];
+
+  root.appendChild(h("div", { class: "fc-head" }, [h("h2", {}, ["תובנות"])]));
+  root.appendChild(hero());
+  root.appendChild(todo());
+  root.appendChild(stats());
+  const tabsRoot = h("div", { class: "fc-tabs", role: "tablist" }, TABS.map(([k, label]) =>
+    h("button", { role: "tab", onclick: () => showTab(k) }, [label, k === "coverage" && missingRows().length ? h("span", { class: "fc-count ins-tab-count" }, [String(missingRows().length)]) : null])));
+  const panelRoot = h("div");
+  root.appendChild(tabsRoot);
+  root.appendChild(panelRoot);
+  showTab(prefs.tab);
+
+  // ---- hero: this month so far -------------------------------------------------------
+  function hero() {
+    const pacePct = Math.round(so.pace * 100);
+    const expected = so.totalTypical * so.pace;
+    const diff = so.totalSpent - expected;
+    const tolerance = Math.max(150, expected * 0.05);
+    const status = diff > tolerance
+      ? h("span", { class: "fc-status bad" }, ["● מעל הקצב של חודש רגיל ב-", num(money(diff))])
+      : diff < -tolerance
+        ? h("span", { class: "fc-status ok" }, ["● מתחת לקצב של חודש רגיל ב-", num(money(-diff))])
+        : h("span", { class: "fc-status ok" }, ["● בקצב של חודש רגיל"]);
+    const incomeRatio = so.incomeTypical > 0 ? so.incomeSoFar / so.incomeTypical : 0;
+    return h("div", { class: "card fc-hero" }, [
+      h("div", { class: "fc-hero-top" }, [status]),
+      h("div", { class: "fc-hero-label" }, [`הוצאות ב${S.monthLabel(so.month)} עד היום`]),
+      h("div", { class: "fc-hero-value" }, [money(so.totalSpent)]),
+      h("div", { class: "fc-hero-meta" }, [
+        h("span", {}, [`עברו ${pacePct}% מהחודש`]),
+        h("span", {}, ["בחודש רגיל עד היום ", num(money(expected))]),
+        h("span", {}, ["בכל החודש ", num(money(so.totalTypical))])
+      ]),
+      meter(so.totalSpent, so.totalTypical, so.pace, "big"),
+      h("div", { class: "ins-hero-income" }, [
+        h("div", { class: "ins-hero-income-text" }, [
+          h("span", { class: "fc-stat-label" }, ["הכנסות עד היום"]),
+          h("span", {}, [h("b", { class: "fc-num" }, [money(so.incomeSoFar)]), " מתוך כ-", num(money(so.incomeTypical)), " בחודש"])
+        ]),
+        h("div", { class: "ins-meter income" }, [h("div", { class: "ins-meter-fill", style: `width:${Math.min(100, incomeRatio * 100)}%` })])
+      ]),
+      h("details", { class: "fc-details" }, [h("summary", {}, ["איך זה מחושב?"]),
+        h("div", { class: "sim-note", style: "font-size:12.5px" }, [
+          "\"חודש רגיל\" = ממוצע 90 הימים האחרונים לפי קטגוריה. הקו האנכי בפס = איפה אמורים להיות היום אם מוציאים בקצב קבוע. ",
+          "הוצאות בכרטיס מופיעות רק אחרי ייבוא קובץ הכרטיס, וקניות לבית לא נספרות (המשותף משלם עליהן)."
+        ])
+      ])
+    ]);
+  }
+
+  // A progress bar: spent out of typical, with a marker where "by now" is.
+  function meter(spent, typical, pace, size) {
+    const ratio = typical > 0 ? spent / typical : (spent > 0 ? 2 : 0);
+    const ahead = spent > typical * pace * 1.1 && spent - typical * pace > 50;
+    return h("div", { class: "ins-meter" + (size ? " " + size : ""), title: `${Math.round(ratio * 100)}% מחודש רגיל` }, [
+      h("div", { class: "ins-meter-fill" + (ratio > 1 ? " over" : ahead ? " warn" : ""), style: `width:${Math.min(100, ratio * 100)}%` }),
+      pace != null ? h("div", { class: "ins-meter-pace", style: `inset-inline-start:${Math.round(pace * 100)}%` }) : null
+    ]);
+  }
+
+  // ---- to handle -------------------------------------------------------------------------
+  function missingRows() {
+    return cov.rows.map(r => ({ name: r.name, months: cov.months.filter((m, i) => r.cells[i].missing) })).filter(r => r.months.length);
+  }
+
+  function todo() {
+    const items = [];
+    alerts.forEach(a => items.push(todoItem("⚠️", "bad",
+      [a.payee, " · ", num(money(a.amount)), " · ", S.shortDate(a.date)], a.text,
+      [h("button", { class: "small", onclick: () => { I.dismissAlert(a.id); PF.app.render(); } }, ["בדקתי, תקין"])])));
+
+    if (joint.open.length) {
+      const list = h("div", { class: "ins-todo-list", hidden: true }, joint.open.map(t => h("div", { class: "ins-todo-row" }, [
+        h("span", { class: "ins-todo-date" }, [S.shortDate(t.date)]),
+        h("span", { class: "grow" }, [t.payee || "-", HH.byRule(t) ? h("span", { class: "ins-chip" }, ["לפי שם החנות"]) : null]),
+        h("b", { class: "fc-num" }, [money(t.amount)]),
+        h("button", { class: "small", onclick: () => { HH.setClaimed([t.id], true); PF.app.render(); } }, ["הוחזר לי"]),
+        h("button", { class: "small ghost", title: "לא קנייה לבית — להחזיר לחישוב ההוצאות שלך", onclick: () => { HH.setTag(t.id, false); PF.app.render(); } }, ["אישי"])
+      ])));
+      const toggle = h("button", { class: "small ghost", "aria-expanded": "false", onclick: () => {
+        list.hidden = !list.hidden;
+        toggle.setAttribute("aria-expanded", list.hidden ? "false" : "true");
+        toggle.textContent = list.hidden ? "הצג" : "הסתר";
+      } }, ["הצג"]);
+      const n = joint.open.length;
+      items.push(todoItem("🏠", "warn",
+        [n === 1 ? "קנייה אחת לבית שילמת מהכסף שלך" : `${n} קניות לבית שילמת מהכסף שלך`, " · ", num(money(joint.openTotal)), " לקבל מהמשותף"],
+        `מאז ${S.shortDate(joint.since)} החשבון המשותף משלם על הבית. אחרי שהעברת לעצמך את הכסף, סמן "הוחזר לי".`,
+        [toggle, h("button", { class: "small", onclick: () => { HH.setClaimed(joint.open.map(t => t.id), true); PF.app.render(); } }, [n === 1 ? "הוחזר לי" : "כולן הוחזרו"])],
+        list));
+    }
+
+    missingRows().forEach(r => items.push(todoItem("📄", "warn",
+      [`חסרות תנועות: ${r.name}`],
+      `אין תנועות ב${r.months.map(m => S.monthLabel(m)).join(", ")} — כנראה קובץ שלא יובא. ממוצעים מחודשים כאלה פחות אמינים.`,
+      [h("button", { class: "small", onclick: () => PF.app.navigate("import") }, ["לייבוא"])])));
+
+    if (!items.length) {
+      return h("div", { class: "card ins-todo ins-todo-clear" }, [h("span", { class: "ins-todo-icon ok" }, ["✓"]), h("span", {}, ["אין דברים לטיפול — אין חיובים חשודים, אין קניות לבית לקבל עליהן כסף, ולא חסרים קבצים."])]);
+    }
+    return h("div", { class: "card ins-todo" }, [
+      h("div", { class: "fc-panel-head" }, [h("h3", {}, ["לטיפול ", h("span", { class: "fc-count" }, [String(items.length)])])]),
+      ...items
+    ]);
+  }
+
+  function todoItem(icon, tone, title, text, actions, extra) {
+    return h("div", { class: "ins-todo-item" }, [
+      h("div", { class: "ins-todo-main" }, [
+        h("span", { class: "ins-todo-icon " + tone }, [icon]),
+        h("div", { class: "grow" }, [
+          h("div", { class: "ins-todo-title" }, title),
+          text ? h("div", { class: "ins-todo-text" }, [text]) : null
+        ]),
+        h("div", { class: "ins-todo-actions" }, actions)
+      ]),
+      extra || null
+    ]);
+  }
+
+  // ---- stat cards -----------------------------------------------------------------------
+  function stats() {
+    const cards = [];
+    if (lastFull) {
+      cards.push(stat(`נשאר ב${S.monthLabel(lastFull.month)}`, signed(lastFull.net), lastFull.net < 0 ? "neg" : "pos",
+        [h("span", {}, ["נכנס ", num(money(lastFull.income)), " · יצא ", num(money(lastFull.out))])],
+        PARTS.filter(([k]) => lastFull[k]).map(([k, label]) => line(label, money(lastFull[k])))));
+    }
+    if (lastPva) {
+      const d = lastPva.actualExpense - lastPva.planExpense;
+      cards.push(stat(`הוצאות מול התכנון ב${S.monthLabel(lastPva.month)}`, signed(d), d > 0 ? "neg" : "pos",
+        [h("span", {}, ["תוכנן ", num(money(lastPva.planExpense)), " · בפועל ", num(money(lastPva.actualExpense))])],
+        lastPva.gaps.slice(0, 4).map(g => line(g.name, signed(g.diff)))));
+    }
+    cards.push(stat("חיובים קבועים בחודש", money(subsTotal), "",
+      [subs.length === 1 ? "חיוב אחד שחוזר כל חודש" : `${subs.length} חיובים שחוזרים כל חודש`],
+      subs.slice(0, 4).map(s => line(s.name, money(s.amount)))));
+    if (fullFlows.length) {
+      const avg = fullFlows.reduce((s, f) => s + f.net, 0) / fullFlows.length;
+      cards.push(stat("נשאר בממוצע בחודש", signed(avg), avg < 0 ? "neg" : "pos",
+        [`ב-${fullFlows.length} החודשים המלאים האחרונים`],
+        fullFlows.map(f => line(S.monthLabel(f.month), signed(f.net)))));
+    }
+    return h("div", { class: "fc-stats" }, cards);
+  }
+
+  function stat(label, value, cls, captions, details) {
+    return h("div", { class: "fc-stat" }, [
+      h("div", { class: "fc-stat-label" }, [label]),
+      h("div", { class: "fc-stat-value " + (cls || "") }, [value]),
+      ...captions.filter(Boolean).map(t => h("div", { class: "fc-stat-cap" }, [t])),
+      details && details.length ? h("details", { class: "fc-details" }, [h("summary", {}, ["פרטים"]), ...details]) : null
+    ]);
+  }
+  function line(label, value) { return h("div", { class: "kpi-breakdown-row" }, [h("span", {}, [label]), h("b", { class: "fc-num" }, [value])]); }
+  function howto(text) { return h("details", { class: "fc-details ins-howto" }, [h("summary", {}, ["איך זה מחושב?"]), h("div", { class: "sim-note", style: "font-size:12.5px" }, text)]); }
+
+  // ---- tabs ---------------------------------------------------------------------------------
+  function showTab(key) {
+    prefs.tab = key;
+    persisted.save();
+    [...tabsRoot.children].forEach((b, i) => { const on = TABS[i][0] === key; b.classList.toggle("on", on); b.setAttribute("aria-selected", on ? "true" : "false"); });
+    const panel = { month: monthPanel, flows: flowsPanel, plan: planPanel, subs: subsPanel, coverage: coveragePanel }[key]();
+    panelRoot.innerHTML = "";
+    panelRoot.appendChild(panel.el);
+    if (panel.after) requestAnimationFrame(panel.after);
+  }
+
+  // ---- tab: this month by category -------------------------------------------------------------
+  function monthPanel() {
+    const el = h("div", { class: "card" }, [
+      h("div", { class: "fc-panel-head" }, [
+        h("h3", {}, [`${S.monthLabel(so.month)} לפי קטגוריה`]),
+        h("span", { class: "sim-note" }, [h("b", { class: "fc-num", style: "color:var(--c-navy)" }, [money(so.totalSpent)]), " מתוך ", num(money(so.totalTypical)), " בחודש רגיל"])
+      ]),
+      h("div", { class: "ins-legend" }, [
+        h("span", {}, [h("i", { class: "ins-swatch" }), "עד היום"]),
+        h("span", {}, [h("i", { class: "ins-swatch pace" }), "איפה חודש רגיל היה היום"]),
+        h("span", {}, [h("i", { class: "ins-swatch warn" }), "מהר מהרגיל"]),
+        h("span", {}, [h("i", { class: "ins-swatch over" }), "עבר חודש רגיל שלם"])
+      ]),
+      ...so.rows.map(r => {
+        const payees = r.rows && r.rows.length ? r.rows.map(t => `${t.payee} ${money(t.amount)}`).join(" · ") : "";
+        return h("div", { class: "ins-cat" }, [
+          h("div", { class: "ins-cat-name" }, [r.name, payees ? h("div", { class: "fc-item-note", title: payees }, [payees]) : null]),
+          h("div", { class: "ins-cat-amt" }, [h("b", { class: "fc-num" }, [money(r.spent)]), h("span", { class: "ins-cat-typ" }, ["מתוך ", num(money(r.typical))])]),
+          h("div", { class: "ins-cat-bar" }, [meter(r.spent, r.typical, so.pace)])
+        ]);
+      })
+    ]);
+    return { el };
+  }
+
+  // ---- tab: where the money went ---------------------------------------------------------------
+  function flowsPanel() {
+    const today = PF.todayStr();
+    const ex = HH.excludedIn(S.addDays(today, -90), today);
+    const before = ex.rows.filter(t => !joint.since || t.date < joint.since).sort((a, b) => (a.date < b.date ? 1 : -1));
+    const el = h("div", { class: "card" }, [
+      h("div", { class: "fc-panel-head" }, [h("h3", {}, ["לאן הלך הכסף"]), h("span", { class: "sim-note" }, ["6 חודשים אחרונים"])]),
+      h("div", { class: "chart-wrap fc-chart", style: "height:280px" }, [h("canvas", { id: "ins-flow-chart" })]),
+      h("div", { class: "table-scroll ins-scroll", style: "margin-top:14px" }, [h("table", { class: "ins-table" }, [
+        h("thead", {}, [h("tr", {}, ["", ...flows.map(f => monthShort(f.month) + (f.partial ? " *" : "") + (f.coverageWarning.length ? " ⚠" : ""))].map(t => h("th", {}, [t])))]),
+        h("tbody", {}, [
+          h("tr", { class: "ins-row-strong" }, [h("td", {}, ["נכנס"]), ...flows.map(f => h("td", { class: "amount income" }, [money(f.income)]))]),
+          ...PARTS.map(([k, label, hint, color]) => h("tr", {}, [
+            h("td", {}, [h("i", { class: "ins-dot", style: `background:${color}` }), label, hint ? h("span", { class: "ins-hint" }, [hint]) : null]),
+            ...flows.map(f => h("td", { class: "amount" }, [f[k] ? money(f[k]) : "—"]))
+          ])),
+          h("tr", { class: "ins-row-strong" }, [h("td", {}, ["נשאר / חסר"]), ...flows.map(f => h("td", { class: "amount " + (f.net < 0 ? "expense" : "income") }, [num(signed(f.net))]))])
+        ])
+      ])]),
+      joint.claimed.length || before.length || ex.total ? h("details", { class: "fc-details", style: "margin-top:12px" }, [
+        h("summary", {}, ["קניות לבית"]),
+        h("div", { class: "sim-note", style: "font-size:12.5px; margin:4px 0" }, [
+          ex.total ? `התחזית לא סופרת קניות לבית: ב-90 הימים האחרונים ${money(ex.total)} (כ-${money(ex.total / 3)} לחודש), כי ההעברה החודשית למשותף כבר מכסה אותן. ` : "",
+          "קנייה נחשבת \"לבית\" אם סימנת אותה ככזו ברשימת התנועות, או אם שם החנות ברשימה בהגדרות."
+        ]),
+        joint.claimed.length ? h("div", { class: "sim-note", style: "font-size:12.5px; margin:4px 0" }, [`כבר הוחזרו: ${joint.claimed.map(t => `${t.payee} ${money(t.amount)}`).join(" · ")}`]) : null,
+        ...before.map(t => h("div", { class: "ins-todo-row" }, [
+          h("span", { class: "ins-todo-date" }, [S.shortDate(t.date)]),
+          h("span", { class: "grow" }, [t.payee || "-", h("span", { class: "ins-chip" }, ["לפני המשותף"])]),
+          h("b", { class: "fc-num" }, [money(t.amount)]),
+          h("button", { class: "small ghost", title: "לא קנייה לבית — להחזיר לחישוב ההוצאות שלך", onclick: () => { HH.setTag(t.id, false); PF.app.render(); } }, ["אישי"])
+        ]))
+      ]) : null,
+      howto(["לפי תאריך הקנייה (לא היום שבו זה ירד מהבנק). הקו הירוק: כמה נכנס; מה שמעליו = יצא יותר ממה שנכנס. * = החודש עדיין לא נגמר. ⚠ = חסרים נתונים בחודש (ראו \"כיסוי נתונים\")."])
+    ]);
+    const after = () => PF.dashboard.renderOrUpdate("ins-flow-chart", {
       type: "bar",
       data: {
-        labels: flows.map(f => monthShort(f.month) + (f.partial ? "*" : "") + (f.coverageWarning.length ? " ⚠" : "")),
+        labels: flows.map(f => monthShort(f.month) + (f.partial ? " *" : "") + (f.coverageWarning.length ? " ⚠" : "")),
         datasets: [
           { type: "line", label: "נכנס", data: flows.map(f => f.income), borderColor: "#16a34a", backgroundColor: "#16a34a", pointRadius: 4, tension: 0, order: 0 },
-          ...PARTS.map(([k, label, color]) => ({ label, data: flows.map(f => Math.max(0, f[k])), backgroundColor: color, stack: "out", order: 1 }))
+          ...PARTS.map(([k, label, , color]) => ({ label, data: flows.map(f => Math.max(0, f[k])), backgroundColor: color, stack: "out", order: 1, borderRadius: 3 }))
         ]
       },
       options: {
         responsive: true, maintainAspectRatio: false,
-        scales: { x: { stacked: true }, y: { stacked: true } },
-        plugins: { tooltip: { callbacks: { label: ctx => `${ctx.dataset.label}: ${money(ctx.parsed.y)}` } } }
+        scales: { x: { stacked: true, grid: { display: false } }, y: { stacked: true, ticks: { callback: tick } } },
+        plugins: { legend: { position: "bottom", labels: { boxWidth: 12, usePointStyle: true } }, tooltip: { callbacks: { label: ctx => `${ctx.dataset.label}: ${money(ctx.parsed.y)}` } } }
       }
     });
-  });
+    return { el, after };
+  }
+
+  // ---- tab: plan vs. actual ------------------------------------------------------------------------
+  function planPanel() {
+    const el = h("div", { class: "card" }, [
+      h("div", { class: "fc-panel-head" }, [h("h3", {}, ["תכנון מול ביצוע"]), h("span", { class: "sim-note" }, ["הוצאות, בלי תשלומים"])]),
+      h("div", { class: "chart-wrap fc-chart", style: "height:220px" }, [h("canvas", { id: "ins-pva-chart" })]),
+      h("div", { class: "ins-pva" }, pva.slice().reverse().map(m => {
+        const d = m.actualExpense - m.planExpense;
+        return h("div", { class: "ins-pva-row" }, [
+          h("div", { class: "ins-pva-month" }, [
+            h("b", {}, [S.monthLabel(m.month)]), m.partial ? h("span", { class: "ins-chip" }, ["עד היום"]) : null,
+            h("div", { class: "fc-item-note" }, [m.plan.source === "snapshot" ? `תחזית מ-${S.shortDate(m.plan.takenAt)}` : m.plan.weak ? "חישוב לאחור · מעט נתונים לפני החודש" : "חישוב לאחור"])
+          ]),
+          h("div", { class: "ins-pva-cell" }, [
+            h("span", { class: "fc-stat-label" }, ["הוצאות"]),
+            h("span", {}, [h("b", { class: "fc-num" }, [money(m.actualExpense)]), " מתוך ", num(money(m.planExpense))]),
+            h("span", { class: "fc-delta " + (d > 0 ? "down" : "up") }, [num(signed(d))])
+          ]),
+          h("div", { class: "ins-pva-cell" }, [
+            h("span", { class: "fc-stat-label" }, ["הכנסות"]),
+            h("span", {}, [h("b", { class: "fc-num" }, [money(m.actualIncome)]), ...(m.planIncome == null ? [] : [" מתוך ", num(money(m.planIncome))])])
+          ]),
+          m.endActual == null ? h("div") : h("div", { class: "ins-pva-cell" }, [
+            h("span", { class: "fc-stat-label" }, ["סה\"כ בסוף החודש"]),
+            h("span", {}, [h("b", { class: "fc-num" }, [money(m.endActual)]), ...(m.endPredicted == null ? [] : [" · צפי ", num(money(m.endPredicted))])])
+          ]),
+          m.gaps.length ? h("div", { class: "ins-pva-gaps" }, m.gaps.slice(0, 3).map(g => h("span", { class: "ins-chip " + (g.diff > 0 ? "bad" : "good") }, [g.name, " ", num(signed(g.diff))]))) : null
+        ]);
+      })),
+      howto(["\"תוכנן\" = מה שהממוצעים אמרו בתחילת החודש: תחזית שנשמרה בתחילת החודש, ואם אין כזו — חישוב לאחור, כאילו התחזית רצה ביום שלפני החודש. מכאן והלאה תחזית נשמרת אוטומטית בכל תחילת חודש (עד ה-10)."])
+    ]);
+    const after = () => PF.dashboard.renderOrUpdate("ins-pva-chart", {
+      type: "bar",
+      data: {
+        labels: pva.map(m => monthShort(m.month) + (m.partial ? " *" : "")),
+        datasets: [
+          { label: "תוכנן", data: pva.map(m => m.planExpense), backgroundColor: "#cbd5e1", borderRadius: 4 },
+          { label: "בפועל", data: pva.map(m => m.actualExpense), backgroundColor: pva.map(m => (m.actualExpense > m.planExpense ? "#dc2626" : "#16a34a")), borderRadius: 4 }
+        ]
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false,
+        scales: { x: { grid: { display: false } }, y: { ticks: { callback: tick } } },
+        plugins: { legend: { display: false }, tooltip: { callbacks: { label: ctx => `${ctx.dataset.label}: ${money(ctx.parsed.y)}` } } }
+      }
+    });
+    return { el, after };
+  }
+
+  // ---- tab: recurring charges ---------------------------------------------------------------------
+  function subsPanel() {
+    const el = h("div", { class: "card" }, [
+      h("div", { class: "fc-panel-head" }, [h("h3", {}, ["חיובים קבועים ", h("span", { class: "fc-count" }, [String(subs.length)])]), h("span", { class: "fc-group-total" }, [`${money(subsTotal)} לחודש`])]),
+      subs.length ? h("div", {}, subs.map(s => h("div", { class: "ins-sub" }, [
+        h("div", { class: "ins-sub-icon" }, [(s.name || "?").trim().charAt(0).toUpperCase()]),
+        h("div", { class: "grow", style: "min-width:0" }, [
+          h("div", { class: "fc-item-name" }, [s.name]),
+          h("div", { class: "fc-item-note" }, [[s.source, s.lastDate ? `אחרון ${S.shortDate(s.lastDate)}` : "", s.day ? `בערך ב-${s.day} לחודש` : ""].filter(Boolean).join(" · ")])
+        ]),
+        h("div", { class: "ins-sub-amt" }, [
+          h("b", { class: "fc-num" }, [money(s.amount)]),
+          s.perCharge !== s.amount ? h("div", { class: "fc-item-note" }, [`${money(s.perCharge)} × ${Math.round(s.amount / s.perCharge)}`]) : null
+        ])
+      ]))) : h("p", { class: "empty-state" }, ["לא זוהו חיובים קבועים."]),
+      howto(["זוהו אוטומטית: חיובים שחוזרים כל חודש בסכום דומה ב-90 הימים האחרונים (בלי הלוואות ותשלומים). חסר כאן משהו או שיש משהו מיותר? זה בדיוק מה שהתחזית מניחה."])
+    ]);
+    return { el };
+  }
+
+  // ---- tab: data coverage --------------------------------------------------------------------------
+  function coveragePanel() {
+    const missingCount = cov.rows.reduce((s, r) => s + r.cells.filter(c => c.missing).length, 0);
+    const el = h("div", { class: "card" }, [
+      h("div", { class: "fc-panel-head" }, [h("h3", {}, ["כיסוי נתונים"]),
+        h("span", { class: "fc-status " + (missingCount ? "bad" : "ok") }, [missingCount ? `${missingCount} חודשים חסרים` : "✓ אין חורים"])]),
+      h("p", { class: "sim-note", style: "font-size:12.5px; margin:4px 0 10px" }, ["כמה תנועות יש לכל כרטיס וחשבון בכל חודש."]),
+      h("div", { class: "table-scroll ins-scroll" }, [h("table", { class: "ins-coverage ins-table" }, [
+        h("thead", {}, [h("tr", {}, ["", ...cov.months.map(monthShort)].map(t => h("th", {}, [t])))]),
+        h("tbody", {}, cov.rows.map(r => h("tr", {}, [
+          h("td", {}, [r.name]),
+          ...r.cells.map(c => h("td", {}, [h("span", { class: "ins-cov-cell" + (c.missing ? " ins-missing" : c.low ? " ins-low" : c.count ? "" : " empty") }, [c.count ? String(c.count) : c.missing ? "חסר" : "—"])]))
+        ])))
+      ])]),
+      h("div", { class: "ins-legend", style: "margin-top:10px" }, [
+        h("span", {}, [h("i", { class: "ins-swatch missing" }), "חודש בלי תנועות באמצע תקופה שיש בה נתונים — כנראה קובץ שלא יובא"]),
+        h("span", {}, [h("i", { class: "ins-swatch low" }), "הרבה פחות מהרגיל"])
+      ])
+    ]);
+    return { el };
+  }
+
+  function signed(n) { return (n > 0 ? "+" : n < 0 ? "−" : "") + money(Math.abs(n)); }
+  function tick(v) { return "₪" + Math.round(v).toLocaleString("he-IL"); }
 };
