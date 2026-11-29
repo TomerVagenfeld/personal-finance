@@ -47,7 +47,8 @@ PF.views.simulate = function (root) {
   const statsRoot = h("div", { class: "fc-stats" });
   const tabsRoot = h("div", { class: "fc-tabs", role: "tablist" });
   const panelRoot = h("div");
-  [headRoot, settingsRoot, heroRoot, statsRoot, tabsRoot, panelRoot].forEach(el => root.appendChild(el));
+  const jointRoot = h("div"); // joint app: how much each of you transfers
+  [headRoot, settingsRoot, jointRoot, heroRoot, statsRoot, tabsRoot, panelRoot].forEach(el => root.appendChild(el));
 
   let ctx = null;   // the latest projection, shared by every part of the page
   let panel = null; // { el, refresh(ctx) } of the open tab
@@ -130,6 +131,7 @@ PF.views.simulate = function (root) {
     const baseline = S.projectTimeline(S.itemsFor(null), horizon, ids);
     const A = S.answers(result, items);
     ctx = { ids, horizon, active, items, result, baseline, A, R: A.routine, set: S.settings(), last: result.timeline[result.timeline.length - 1] };
+    if (PF.isJoint) { jointRoot.innerHTML = ""; jointRoot.appendChild(PF.jointUI.transferCard(PF.jointUI.currentPlan(items), () => PF.app.render())); }
     renderHero(ctx);
     renderStats(ctx);
     if (panel) panel.refresh(ctx);
@@ -151,7 +153,7 @@ PF.views.simulate = function (root) {
           : `בעוד כ-${g.months} חודשים, ב${S.monthLabel(S.addMonths(S.currentMonth(), g.months))}`]);
     }
     heroRoot.innerHTML = "";
-    heroRoot.append(
+    heroRoot.append(...[
       h("div", { class: "fc-hero-top" }, [status, active ? h("span", { class: "fc-scn-tag" }, [`עם "${active.name}"`]) : null]),
       h("div", { class: "fc-hero-label" }, [`סה"כ צפוי בסוף ${S.monthLabel(last.month)}`]),
       h("div", { class: "fc-hero-value" + (last.liquid < 0 ? " neg" : "") }, [money(last.liquid)]),
@@ -162,7 +164,7 @@ PF.views.simulate = function (root) {
       ]),
       goal,
       h("div", { class: "chart-wrap fc-chart" }, [h("canvas", { id: "sim-balance-chart" })])
-    );
+    ].filter(Boolean));
     requestAnimationFrame(() => drawBalanceChart(c));
   }
 
@@ -189,6 +191,14 @@ PF.views.simulate = function (root) {
 
     statsRoot.innerHTML = "";
     statsRoot.append(
+      // Joint: money in is your transfers, sized by the plan above, so the
+      // useful number is what a normal month costs.
+      PF.isJoint ? stat("הוצאות בחודש רגיל", money(R.out), "",
+        ["בלי הוצאות חד-פעמיות של דולי ובלי קניות מכסף פרטי"],
+        [
+          ...R.temporary.filter(t => t.amount > 0).map(t => line(`${t.label} (עד ${monthShort(t.end)})`, money(t.amount))),
+          ...R.endingSoon.filter(t => !/^העברה מ/.test(t.label)).map(t => line(`לא נספר, מסתיים ב${monthShort(t.end)}: ${t.label}`, money(t.amount)))
+        ]) :
       stat("חודש שגרתי", signed(R.net), sign(R.net),
         [`נכנס ${money(R.income)} · יוצא ${money(R.out)}`, R.irregular ? `עם הוצאות גדולות: ${signed(R.withIrregular)}` : null],
         [
@@ -197,8 +207,8 @@ PF.views.simulate = function (root) {
           ...R.endingSoon.map(t => line(`לא נספר, מסתיים ב${monthShort(t.end)}: ${t.label}`, money(t.amount))),
           R.irregular ? line("הוצאות גדולות לא קבועות (ממוצע)", `−${money(R.irregular)}`) : null,
           R.irregular ? note("ממוצע כל ההוצאות מעל ₪500 ב-90 הימים האחרונים. חלקן שנתיות או פעם בסמסטר, אז בפועל כנראה פחות. אפשר לשנות בלשונית \"ההנחות\".") : null,
-          householdMonthly > 0 ? note(`🏠 קניות לבית (כ-${money(householdMonthly)} לחודש) לא נספרות — ההעברה למשותף מכסה אותן.`) : null,
-          note("כולל ההעברה החודשית לחשבון המשותף.")
+          !PF.isJoint && householdMonthly > 0 ? note(`🏠 קניות לבית (כ-${money(householdMonthly)} לחודש) לא נספרות — ההעברה למשותף מכסה אותן.`) : null,
+          note(PF.isJoint ? "ההכנסות הן ההעברות שלכם בסכום המומלץ. הוצאות חד-פעמיות של דולי וקניות מכסף פרטי לא נספרות." : "כולל ההעברה החודשית לחשבון המשותף.")
         ]),
       stat(`הנקודה הנמוכה ב${shortAcc(bankAcc)}`, money(minBank.value), minBank.value < 0 ? "neg" : "",
         [minBank.date === PF.todayStr() ? "היום" : `ב-${dayLabel(minBank.date)}`,

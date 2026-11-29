@@ -573,3 +573,8 @@ body.joint {
   --accent-soft: #e4f1ee;
 }
 body.joint nav#main-nav { background: linear-gradient(180deg, #13282e 0%, #1b3a40 100%); }
+
+/* Joint app: how much to transfer */
+.j-transfer .j-day { width: auto; display: inline-block; padding: 2px 6px; font-size: 13px; margin: 0; }
+.j-transfer .j-why { margin-top: 12px; max-width: 420px; }
+

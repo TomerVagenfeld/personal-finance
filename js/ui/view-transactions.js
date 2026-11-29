@@ -15,6 +15,7 @@ PF.views.transactions = function (root) {
 
   const form = addForm();
   root.appendChild(form.el);
+  if (PF.isJoint) root.appendChild(PF.jointUI.quickForms(() => PF.app.render(), PF.jointUI.currentPlan()));
   const toolbar = h("div", { class: "toolbar" });
   const fromInput = h("input", { type: "date", value: filters.from, onchange: e => { filters.from = e.target.value; renderTable(); } });
   const toInput = h("input", { type: "date", value: filters.to, onchange: e => { filters.to = e.target.value; renderTable(); } });
@@ -46,7 +47,7 @@ PF.views.transactions = function (root) {
     "רק קניות לבית 🏠"
   ]);
 
-  toolbar.appendChild(h("div", { class: "filters" }, [fromInput, toInput, accSelect, typeSelect, catSelect, searchInput, unclassifiedCb, suspectedDuplicateCb, householdCb]));
+  toolbar.appendChild(h("div", { class: "filters" }, [fromInput, toInput, accSelect, typeSelect, catSelect, searchInput, unclassifiedCb, suspectedDuplicateCb, PF.isJoint ? null : householdCb]));
 
   // Card filter: checkboxes, not a single <select> - lets you look at "all
   // cards", one specific card, or any subset of them at once. Empty selection
@@ -197,7 +198,8 @@ PF.views.transactions = function (root) {
     const isHH = HH.isHousehold(t);
     const sharedAcc = (PF.store.data.accounts.find(a => a.id === t.accountId) || {}).type === "shared_bank";
     let hhBtn = null;
-    if (t.type === "expense" && !sharedAcc && !t.loanId && !t.installmentTotal) {
+    if (PF.isJoint) PF.jointUI.rowBadges(t, renderTable).forEach(b => catCell.appendChild(b));
+    else if (t.type === "expense" && !sharedAcc && !t.loanId && !t.installmentTotal) {
       if (isHH) {
         const claimed = t.householdClaimed ? " · הוחזר" : "";
         catCell.appendChild(h("div", { class: "badge", style: "background:#d7f0ec; color:#0f5e57; width:fit-content; margin-top:2px" },

@@ -130,8 +130,11 @@ PF.simulate = (function () {
     // household purchases (the joint account covers those now; see
     // js/household.js).
     const isHousehold = t => !!(PF.household && PF.household.isHousehold(t));
+    // The joint app also leaves out rows it forecasts its own way (Dolly,
+    // shared purchases paid privately — see PF.joint.excludeFromAverages).
+    const excluded = t => !!(PF.profile.excludeFromAverages && PF.profile.excludeFromAverages(t));
     const spend = data.transactions.filter(t => t.type === "expense" && inWindow(t) &&
-      !isAdjustment(t) && !t.loanId && !t.installmentTotal && !isHousehold(t));
+      !isAdjustment(t) && !t.loanId && !t.installmentTotal && !isHousehold(t) && !excluded(t));
     const householdRows = data.transactions.filter(t => inWindow(t) && isHousehold(t));
 
     // Fixed: present in all three 30-day windows with totals within 1.5x of
@@ -371,8 +374,10 @@ PF.simulate = (function () {
     const money = n => (PF.ui ? PF.ui.money(n) : String(n));
     const rangeNote = s => (s.lo !== s.hi ? `בין ${money(s.lo)} ל-${money(s.hi)} בחודש` : "");
 
-    // -- income
+    // -- income (the personal app's; the joint app's income is your transfers
+    // in, added by PF.profile.finalizeEstimates below)
     const catByName = (n, kind) => PF.categories.findByName(n, kind);
+    if (!PF.isJoint) {
     const scholarship = catByName("מלגה", "income");
     push({ key: "inc|scholarship-a", kind: "income", type: "income", label: "מלגה (חלק א')", amount: 3000, day: 1,
       accountId: bank.id, categoryId: scholarship && scholarship.id, note: "קבוע" });
@@ -428,6 +433,7 @@ PF.simulate = (function () {
         accountId: cash.id, categoryId: tutorCat && tutorCat.id, spread: [0.5, 1.5],
         note: "הערכה — אין שיעורים ב-30 הימים האחרונים" });
     }
+    } // personal income
 
     // -- fixed: joint account, loans, statement-only card bills, recurring charges
     const shared = data.accounts.find(a => a.type === "shared_bank");
@@ -509,8 +515,12 @@ PF.simulate = (function () {
       note: "ב-90 הימים האחרונים: " + H.toOthers.map(t => `${t.payee} ${Math.round(t.amount)}`).join(", ")
     });
 
+    // The joint app swaps in its own rows (Gabbay baseline, Dolly's plan).
+    const hookCtx = { H, bill, cardStart, bank, cur, push, money, spreadOf };
+    let items = PF.profile.adjustEstimates ? PF.profile.adjustEstimates(out, hookCtx) : out;
+
     const overrides = state().overrides;
-    out.forEach(it => {
+    const finish = it => {
       it.estimated = { ...it };
       const ov = overrides[it.key];
       if (ov) { Object.assign(it, ov); it.edited = isEdited(it); }
@@ -518,8 +528,12 @@ PF.simulate = (function () {
       // Paid through the monthly card bill rather than directly — the
       // calendar folds these into one "card bill" line per billing day.
       it.viaCard = /^(fix\|card\||card\||inst\||lumpy$)/.test(it.key) || (/^var\|/.test(it.key) && !/^var\|acc\|/.test(it.key));
-    });
-    return out;
+      return it;
+    };
+    items.forEach(finish);
+    // ...and adds rows that depend on everything else (your transfers in).
+    if (PF.profile.finalizeEstimates) items = PF.profile.finalizeEstimates(items, { ...hookCtx, finish });
+    return items;
   }
 
   // ---- public state API ------------------------------------------------------
@@ -630,7 +644,9 @@ PF.simulate = (function () {
     const liquidIds = includeAccountIds || data.accounts.filter(a => !PF.accounts.EXCLUDED_FROM_TOTAL.includes(a.type)).map(a => a.id);
     const liquidSet = new Set(liquidIds);
     const liquidNow = () => round2(liquidIds.reduce((s, id) => s + (balances[id] || 0), 0));
-    const NOT_A_REAL_PROBLEM = ["external"];
+    // "private" (joint app): what each of you paid privately — a ledger of
+    // who owes whom, not money that can run out.
+    const NOT_A_REAL_PROBLEM = ["external", "private"];
     let firstProblem = null;
     const checkNegative = (m, day) => {
       if (firstProblem) return;
