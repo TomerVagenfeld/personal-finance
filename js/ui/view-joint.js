@@ -44,6 +44,22 @@ PF.jointUI = (function () {
     return sel;
   }
 
+  // The cushion: how much to keep in the account (in months of a normal
+  // month's spending), and how fast to build it up when it's short.
+  const CUSHION_OPTIONS = [[0, "בלי כרית"], [0.25, "רבע חודש הוצאות"], [0.5, "חצי חודש הוצאות"], [0.75, "שלושה רבעים מחודש הוצאות"],
+    [1, "חודש הוצאות"], [1.5, "חודש וחצי הוצאות"], [2, "חודשיים הוצאות"]];
+  const SPREAD_OPTIONS = [[1, "חודש אחד"], [2, "חודשיים"], [3, "3 חודשים"], [4, "4 חודשים"], [6, "חצי שנה"], [9, "9 חודשים"], [12, "שנה"]];
+  function settingSelect(key, options, onChange) {
+    const cur = J().settings()[key];
+    const opts = options.some(([v]) => v === cur) ? options : options.concat([[cur, String(cur)]]);
+    const sel = h("select", { class: "j-day", onchange: () => {
+      J().settings()[key] = Number(sel.value);
+      PF.store.touch();
+      (onChange || (() => PF.app.render()))();
+    } }, opts.map(([v, label]) => h("option", { value: v, selected: v === cur }, [label])));
+    return sel;
+  }
+
   function transferCard(plan, onChange) {
     const card = h("div", { class: "card fc-hero j-transfer" });
     if (!plan) { card.appendChild(h("p", { class: "empty-state" }, ["אין עדיין חשבון משותף בקובץ."])); return card; }
@@ -73,15 +89,16 @@ PF.jointUI = (function () {
       ]) : null,
       h("div", { class: "j-why" }, [
         line("הוצאות החשבון המשותף בחודש רגיל", money(plan.routine)),
-        line(`כרית: ${J().settings().cushionMonths} חודשי הוצאות`, money(plan.cushion)),
+        line(h("span", {}, ["כרית ביטחון: ", settingSelect("cushionMonths", CUSHION_OPTIONS, onChange)]), money(plan.cushion)),
         line("יש בחשבון היום", money(plan.balanceNow)),
-        plan.cushion > plan.balanceNow ? line(`השלמת הכרית מתחלקת על ${plan.spread} חודשים`, money(plan.cushion - plan.balanceNow)) : null
+        plan.cushion > 0 ? line(h("span", {}, [plan.cushion > plan.balanceNow ? "את מה שחסר משלימים תוך " : "אם חסר, משלימים תוך ", settingSelect("spreadMonths", SPREAD_OPTIONS, onChange)]),
+          plan.cushion > plan.balanceNow ? money(plan.cushion - plan.balanceNow) : "—") : null
       ]),
       h("details", { class: "fc-details" }, [
         h("summary", {}, ["החודשים הבאים ואיך זה מחושב"]),
         ...next.map(m => line(monthLabel(m.month), equal ? `${money(m.perPerson[people[0].id])} כל אחד` : people.map(p => `${p.name} ${money(m.perPerson[p.id])}`).join(" · "))),
         h("p", { class: "sim-note", style: "font-size:12px; margin:8px 0 0" }, [
-          "הסכום השווה הקטן ביותר שמשאיר בחשבון לפחות את הכרית בכל סוף חודש, ב-6 החודשים הקדימה, ומספיק לחיובים שיורדים לפני היום שבו אתם מעבירים. " +
+          "הסכום השווה הקטן ביותר שמשאיר בחשבון לפחות את הכרית בכל סוף חודש, ב-6 החודשים הקדימה, ומספיק לחיובים שיורדים לפני היום שבו אתם מעבירים. את הכרית ואת הקצב שבו משלימים אותה בוחרים למעלה. " +
           (plan.usesBaseline ? `עד שיהיו חודשיים של נתונים בחשבון המשותף (עוד ${Math.max(0, J().settings().baseline.untilDays - plan.historyDays)} ימים) ההוצאות השוטפות לפי מה שנרשם בגבאי. ` : "ההוצאות השוטפות לפי ממוצע 90 הימים האחרונים בחשבון המשותף. ") +
           "דולי לפי התוכנית שלה (אילוף בתשלומים, אוכל), בלי הוצאות חד-פעמיות. הכל ניתן לעריכה בלשונית \"ההנחות\" בעמוד הסימולציה."
         ])
