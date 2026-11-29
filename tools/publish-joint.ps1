@@ -24,17 +24,20 @@ foreach ($r in $refs) {
   if (-not (Test-Path (Join-Path $repo $r))) { throw "joint.html loads a missing file: $r" }
 }
 
-# Replace the app folder (only our copies live there).
-if (Test-Path $app) {
-  if ((Split-Path -Leaf $app) -ne "app") { throw "Unexpected app folder: $app" }
-  Remove-Item -Recurse -Force -Confirm:$false $app
-}
+# Copy over the files in place, then remove ones the app no longer loads.
+# (Deleting and recreating the whole folder races with Google Drive, which
+# locks a folder it's still deleting.)
 New-Item -ItemType Directory -Force $app | Out-Null
-Copy-Item $page (Join-Path $app "joint.html")
+Copy-Item -Force $page (Join-Path $app "joint.html")
 foreach ($r in $refs) {
   $dest = Join-Path $app $r
   New-Item -ItemType Directory -Force (Split-Path -Parent $dest) | Out-Null
-  Copy-Item (Join-Path $repo $r) $dest
+  Copy-Item -Force (Join-Path $repo $r) $dest
+}
+$keep = @("joint.html", "VERSION.txt") + ($refs | ForEach-Object { $_ -replace '/', '\' })
+Get-ChildItem -Recurse -File $app | ForEach-Object {
+  $rel = $_.FullName.Substring($app.Length + 1)
+  if ($keep -notcontains $rel) { Remove-Item -Force -Confirm:$false $_.FullName; Write-Host "Removed old $rel" }
 }
 
 # Instructions for Inbar, next to the data file.
