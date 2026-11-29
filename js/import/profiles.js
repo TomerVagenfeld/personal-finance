@@ -118,7 +118,10 @@ PF.importProfiles = (function () {
         const dateCol = P.colIndex(header, "תאריך עסקה");
         const payeeCol = P.colIndex(header, "שם בית עסק");
         const amountCol = P.colIndex(header, 'סכום בש"ח');
-        const cardCol = P.colIndex(header, "כרטיס");
+        const cardCol = cardColumn(header);
+        // The same export for ONE card has no card column (only "מזהה כרטיס
+        // בארנק דיגיטלי", a phone-wallet id) — the card is named in the title.
+        const titleCard = cardCol < 0 ? cardInfoFromTitle(wb) : null;
         const txnTypeCol = P.colIndex(header, "סוג עסקה");
         const notesCol = P.colIndex(header, "הערות");
         for (let i = headerIdx + 1; i < rows.length; i++) {
@@ -128,18 +131,108 @@ PF.importProfiles = (function () {
           const rawAmount = Number(row[amountCol]);
           if (!rawAmount || isNaN(rawAmount)) continue; // 0-amount rows are just informational (e.g. PayBox sub-purchases already billed via the periodic PayBox charge on this same card)
           const txnType = row[txnTypeCol] != null ? String(row[txnTypeCol]).trim() : "";
+          const note = row[notesCol] != null ? String(row[notesCol]).trim() : "";
+          // A new installment purchase reads "עסקה ב-3 תשלומים": this row is
+          // payment 1 of 3, the rest come on the next bills.
+          const inst = note.match(/עסקה ב-?\s*(\d+)\s*תשלומים/);
           out.push({
             date,
             amount: Math.abs(rawAmount),
             type: rawAmount < 0 ? "income" : "expense", // negative = credit/refund ("זיכוי")
             payee: row[payeeCol] != null ? String(row[payeeCol]).trim() : "",
             categoryNameSuggestion: null,
-            cardNameSuggestion: row[cardCol] != null ? String(row[cardCol]).trim() : null,
-            notes: [txnType, row[notesCol] != null ? String(row[notesCol]).trim() : ""].filter(Boolean).join(" - ")
+            cardNameSuggestion: cardCol >= 0 ? (row[cardCol] != null ? String(row[cardCol]).trim() : null)
+              : titleCard ? `${titleCard.network || "כרטיס"} ${titleCard.digits}` : null,
+            notes: [txnType, note].filter(Boolean).join(" - "),
+            installmentIndex: inst ? 1 : undefined,
+            installmentTotal: inst ? Number(inst[1]) : undefined
           });
         }
       }
       return out;
+    },
+    // Only for the one-card version of the file: the card, and what's on its
+    // coming bill (every row in the file, pending ones included).
+    cardInfo(wb) { return singleCard(wb) ? cardInfoFromTitle(wb) : null; },
+    billTotal(wb) {
+      if (!singleCard(wb)) return null;
+      const rows = calAllCards.parse(wb);
+      return Math.round(rows.reduce((s, r) => s + (r.type === "income" ? -r.amount : r.amount), 0) * 100) / 100;
+    }
+  };
+  // The real card column is titled just "כרטיס" (not "מזהה כרטיס בארנק ...").
+  function cardColumn(header) {
+    return header.map(P.normHeader).findIndex(c => /^כרטיס(\s|$)/.test(c));
+  }
+  function singleCard(wb) {
+    return wb.SheetNames.some(name => {
+      const rows = P.sheetRows(wb, name);
+      const i = P.findHeaderRow(rows, ["תאריך עסקה", "שם בית עסק", "כרטיס", "סוג עסקה"]);
+      return i >= 0 && cardColumn(rows[i]) < 0;
+    });
+  }
+
+  // Cal "כל הכרטיסים" export for one card account: a title row with
+  // "ארבע ספרות אחרונות 1320", one sheet per currency (only the shekel sheet
+  // is read — foreign-currency amounts aren't in shekels), and the columns
+  // תאריך חיוב | תאריך העסקה | בית העסק | סכום העסקה | סכום החיוב.
+  const CARD_ACCOUNT_HEADER = ["תאריך חיוב", "תאריך העסקה", "בית העסק", "סכום החיוב"];
+  const calCardAccount = {
+    id: "cal_card_account",
+    label: "כרטיס אשראי (כאל - כל הכרטיסים, כרטיס אחד)",
+    detect(wb) {
+      return wb.SheetNames.some(name => P.findHeaderRow(P.sheetRows(wb, name), CARD_ACCOUNT_HEADER) >= 0);
+    },
+    parse(wb) {
+      const out = [];
+      for (const name of wb.SheetNames) {
+        if (/דולר|אירו|מט"?ח/.test(name)) continue;
+        const rows = P.sheetRows(wb, name);
+        const headerIdx = P.findHeaderRow(rows, CARD_ACCOUNT_HEADER);
+        if (headerIdx < 0) continue;
+        const header = rows[headerIdx];
+        const billCol = P.colIndex(header, "תאריך חיוב");
+        const dateCol = P.colIndex(header, "תאריך העסקה");
+        const payeeCol = P.colIndex(header, "בית העסק");
+        const txnAmountCol = P.colIndex(header, "סכום העסקה");
+        const billedCol = P.colIndex(header, "סכום החיוב");
+        for (let i = headerIdx + 1; i < rows.length; i++) {
+          const row = rows[i];
+          const date = P.parseIsraeliDate(row[dateCol]);
+          if (!date) continue;
+          const billed = row[billedCol];
+          const amount = billed != null && billed !== "" ? Number(billed) : Number(row[txnAmountCol]);
+          if (!amount || isNaN(amount)) continue;
+          const billDate = P.parseIsraeliDate(row[billCol]);
+          out.push({
+            date,
+            amount: Math.abs(amount),
+            type: amount < 0 ? "income" : "expense",
+            payee: row[payeeCol] != null ? String(row[payeeCol]).trim() : "",
+            categoryNameSuggestion: null,
+            notes: billDate ? `לחיוב ב-${billDate.slice(8, 10)}/${billDate.slice(5, 7)}` : "",
+            billDate
+          });
+        }
+      }
+      return out;
+    },
+    cardInfo(wb) {
+      for (const name of wb.SheetNames) {
+        const text = P.sheetRows(wb, name).slice(0, 3).map(r => r.filter(c => c != null).join(" ")).join(" ");
+        const m = text.match(/ספרות אחרונות\s*(\d{4})/);
+        if (m) {
+          const network = CARD_NETWORKS.find(n => text.includes(n));
+          return { digits: m[1], network: network === "מסטרקארד" ? "מאסטרקארד" : network || null };
+        }
+      }
+      return null;
+    },
+    // Rows on a bill that hasn't been charged yet.
+    billTotal(wb) {
+      const today = PF.todayStr();
+      const rows = calCardAccount.parse(wb).filter(r => !r.billDate || r.billDate >= today);
+      return Math.round(rows.reduce((s, r) => s + (r.type === "income" ? -r.amount : r.amount), 0) * 100) / 100;
     }
   };
 
@@ -259,7 +352,7 @@ PF.importProfiles = (function () {
     }
   };
 
-  const all = [calCard, calAllCards, isracardCard, bankLedger];
+  const all = [calCard, calAllCards, calCardAccount, isracardCard, bankLedger];
 
   function detectProfile(wb) {
     return all.find(p => p.detect(wb)) || null;

@@ -66,7 +66,7 @@ PF.views.import = function (root) {
     if (!info) return null;
     const existing = PF.cards.all().find(c => c.name.includes(info.digits));
     if (existing) return existing.id;
-    return PF.cards.add(`${info.network || "כרטיס"} ${info.digits}`, "personal").id;
+    return PF.cards.add(`${info.network || "כרטיס"} ${info.digits}`, PF.isJoint ? "joint" : "personal").id;
   }
 
   function guessDefaultAccount(profileId) {
@@ -109,6 +109,7 @@ PF.views.import = function (root) {
     }
     const learned = PF.payeeRules.lookup(row.payee);
     if (learned) return learned;
+    if (PF.isJoint) return PF.joint.suggestCategory(row.payee); // e.g. pet shops -> Dolly
     return null;
   }
 
@@ -119,7 +120,11 @@ PF.views.import = function (root) {
   // it's actually the shared one.
   function resolveCard(row) {
     if (!row.cardNameSuggestion) return null;
-    const card = PF.cards.findByName(row.cardNameSuggestion) || PF.cards.add(row.cardNameSuggestion, "personal");
+    // Same card under a slightly different name ("ויזה 1338" / "1338"): match the last 4 digits.
+    const digits = (row.cardNameSuggestion.match(/\d{4}/) || [])[0];
+    const card = PF.cards.findByName(row.cardNameSuggestion) ||
+      (digits && PF.cards.all().find(c => c.name.includes(digits))) ||
+      PF.cards.add(row.cardNameSuggestion, PF.isJoint ? "joint" : "personal");
     return card.id;
   }
 
@@ -129,7 +134,7 @@ PF.views.import = function (root) {
   }
 
   // Single-card-per-file profiles: one batch-level selector covers every row.
-  const SINGLE_CARD_PROFILE_IDS = ["cal_card", "isracard_card"];
+  const SINGLE_CARD_PROFILE_IDS = ["cal_card", "cal_card_account", "isracard_card"];
   // Multi-card-per-file profiles: each row already names its own card
   // (resolvedCardId, from cardNameSuggestion) - no batch-level selector needed.
   const MULTI_CARD_PROFILE_IDS = ["cal_all_cards"];
@@ -302,6 +307,7 @@ PF.views.import = function (root) {
         // From a card file but no card picked: still a card purchase, so it
         // must stay out of the bank balance (see PF.transactions.isCardRow()).
         viaCard: isCardFile && !cardId ? true : undefined,
+        installmentIndex: r.installmentIndex, installmentTotal: r.installmentTotal,
         payee: r.payee, notes: r.notes, importHash: r.hash
       };
     });
@@ -317,6 +323,9 @@ PF.views.import = function (root) {
       const cycleTotal = batch.billTotal != null ? batch.billTotal
         : Math.round(batch.rows.reduce((s, r) => s + (r.type === "income" ? -r.amount : r.amount), 0) * 100) / 100;
       PF.cards.update(batch.cardId, { pendingAmount: cycleTotal, pendingAsOf: PF.todayStr() });
+    } else if (batch.profileId !== "cal_card" && batch.cardId && batch.billTotal != null) {
+      // Other one-card statements that state their coming bill.
+      PF.cards.update(batch.cardId, { pendingAmount: batch.billTotal, pendingAsOf: PF.todayStr() });
     }
     PF.ui.toast(`יובאו ${toAdd.length} תנועות מ-${batch.fileName}`);
     batches.splice(idx, 1);

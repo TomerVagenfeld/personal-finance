@@ -34,6 +34,8 @@ PF.joint = (function () {
   const people = () => PF.profile.people || DEFAULT_PEOPLE;
   const DOLLY = "דולי";
   const DEFAULT_ONE_TIME = ["גור לי"];
+  // Payees that are Dolly's when nothing else says which category they are.
+  const DEFAULT_DOLLY_PAYEES = ["מגה פט", "אניפט", "פט שופ", "אילוף", "וטרינר", "גור לי", "חיות"];
 
   const EXPENSE_CATS = [
     "מזון ומשקאות", "מסעדות ופנאי בילוי", DOLLY, "חשבונות הבית", "ביגוד", "ריהוט, בית וקניות אונליין",
@@ -83,6 +85,7 @@ PF.joint = (function () {
     if (j.baseline.untilDays == null) j.baseline.untilDays = 60;
     j.dolly = j.dolly || {};
     j.dolly.oneTimePatterns = j.dolly.oneTimePatterns || DEFAULT_ONE_TIME.slice();
+    j.dolly.payeePatterns = j.dolly.payeePatterns || DEFAULT_DOLLY_PAYEES.slice();
     j.dolly.items = j.dolly.items || [];
     if (!j.dolly.categoryId) {
       let cat = data.categories.find(c => c.kind === "expense" && c.name === DOLLY);
@@ -182,6 +185,13 @@ PF.joint = (function () {
     if (value == null) delete t.oneTime; else t.oneTime = !!value;
     PF.store.touch();
   }
+  // Category for a payee nothing else knows (import, manual entry): Dolly's
+  // for pet shops, training and the vet.
+  function suggestCategory(payee) {
+    const p = (payee || "").toLowerCase();
+    return p && settings().dolly.payeePatterns.some(x => x && p.includes(x.toLowerCase())) ? dollyCategoryId() : null;
+  }
+
   // Dolly's spending by month: {month: {oneTime, ongoing}}.
   function dollyByMonth() {
     const out = {};
@@ -206,7 +216,7 @@ PF.joint = (function () {
     jointBank, privateAccount, personOfAccount, isPrivate,
     contributor, isContribution, contributions,
     debt, debtLabel, setDebtOpening,
-    DOLLY, dollyCategoryId, isDolly, dollyOneTime, setOneTime, dollyByMonth,
+    DOLLY, dollyCategoryId, isDolly, dollyOneTime, setOneTime, dollyByMonth, suggestCategory,
     excludeFromAverages
   };
 })();
