@@ -261,7 +261,7 @@ PF.jointUI = (function () {
     ]));
   }
 
-  return { transferCard, quickForms, rowBadges, dashboard, currentPlan };
+  return { transferCard, quickForms, rowBadges, dashboard, currentPlan, setDay };
 })();
 
 PF.views.joint_dashboard = PF.jointUI.dashboard;

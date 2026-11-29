@@ -76,7 +76,10 @@ PF.insights = (function () {
     let items = S.itemsFor(null);
     if (!items.length) items = S.refresh();
     const out = {};
-    items.filter(it => it.kind === "income" && it.included && it.recurring !== false).forEach(it => add(out, it.categoryId || "", it.amount));
+    // Joint: your transfers are one row per run of months with the same
+    // amount, so only the run of the current month counts.
+    const cur = S.currentMonth();
+    items.filter(it => it.kind === "income" && it.included && it.recurring !== false && (!PF.isJoint || S.itemAppliesInMonth(it, cur))).forEach(it => add(out, it.categoryId || "", it.amount));
     return out;
   }
 
@@ -89,6 +92,9 @@ PF.insights = (function () {
     data().transactions.forEach(t => {
       if (monthOf(t) !== month || S.isAdjustment(t)) return;
       if (t.type === "expense") {
+        // Joint: Dolly's one-time costs (buying her, equipment) aren't part
+        // of a normal month — the plan leaves them out too.
+        if (PF.isJoint && PF.joint.dollyOneTime(t)) return;
         const c = classify(t, H);
         // Same as the plan: installments are planned per plan, household
         // purchases are the joint account's (see js/household.js).
