@@ -4,13 +4,24 @@ window.PF = window.PF || {};
 // (Chrome/Edge) so the app writes straight back to the same file on disk —
 // point it at a Google-Drive-Desktop-synced folder and syncing is free.
 // Falls back to manual download/upload for other browsers.
+//
+// Overwrite guard: the file can change under this tab — another tab, another
+// computer through Google Drive, or (in the joint app) the other person.
+// Before every save, and whenever the tab comes back into focus, the file on
+// disk is checked; if it changed, it's merged with what this tab has
+// (PF.merge.threeWay) instead of being overwritten.
 PF.persistence = (function () {
   let fileHandle = null;
   let pendingHandle = null; // remembered file still waiting for a click to allow access
   let saveTimer = null;
+  let baseText = null;      // the file's text as this tab last read or wrote it
+  let baseMtime = null;     // and its lastModified at that time
+  let writing = false, writeAgain = false;
   // Where the real data file lives (synced by Google Drive for Desktop). A web
   // page can't open a path by itself, so this is shown to guide the picker.
-  const DEFAULT_PATH = "G:\\My Drive\\finance\\personal-finance.json";
+  const DEFAULT_PATH = PF.profile.defaultPath;
+  const FILE_NAME = PF.profile.fileName;
+  const LAST_KEY = PF.profile.handleKey;
   const HANDLE_DB = "pf_handle_db";
   const HANDLE_STORE = "handles";
 
@@ -57,13 +68,16 @@ PF.persistence = (function () {
       return { mode: "fallback" };
     }
     const handle = await window.showSaveFilePicker({
-      suggestedName: "personal-finance.json",
+      id: PF.profile.pickerId,
+      suggestedName: FILE_NAME,
       types: [{ description: "JSON", accept: { "application/json": [".json"] } }]
     });
     fileHandle = handle;
     pendingHandle = null;
-    await idbSet("last", handle);
-    const data = PF.migrate(PF.emptyData());
+    baseText = null;
+    baseMtime = null;
+    await idbSet(LAST_KEY, handle);
+    const data = PF.migrate((PF.profile.emptyData || PF.emptyData)());
     PF.store.set(data);
     await writeNow();
     return { mode: "fs", name: handle.name };
@@ -72,8 +86,8 @@ PF.persistence = (function () {
   // The picker opens where the data file was last picked (Chrome remembers
   // the folder per `id`, and `startIn` points it at the remembered file).
   async function pickFile() {
-    const base = { id: "pf-data", types: [{ description: "JSON", accept: { "application/json": [".json"] } }] };
-    const last = await idbGet("last");
+    const base = { id: PF.profile.pickerId, types: [{ description: "JSON", accept: { "application/json": [".json"] } }] };
+    const last = await idbGet(LAST_KEY);
     try {
       return (await window.showOpenFilePicker(last ? { ...base, startIn: last } : base))[0];
     } catch (e) {
@@ -87,7 +101,7 @@ PF.persistence = (function () {
     const handle = await pickFile();
     fileHandle = handle;
     pendingHandle = null;
-    await idbSet("last", handle);
+    await idbSet(LAST_KEY, handle);
     return await loadFromHandle(handle);
   }
 
@@ -95,8 +109,42 @@ PF.persistence = (function () {
     const file = await handle.getFile();
     const text = await file.text();
     const data = PF.migrate(JSON.parse(text));
+    baseText = text;
+    baseMtime = file.lastModified;
     PF.store.set(data);
     return { mode: "fs", name: handle.name };
+  }
+
+  // If the file on disk changed since this tab last read or wrote it, merge
+  // it into the data in memory (in place, so views holding PF.store.data keep
+  // working). Returns true when anything came in from the disk copy.
+  async function syncFromDisk() {
+    if (!fileHandle || !PF.store.data || baseText == null) return null;
+    const file = await fileHandle.getFile();
+    if (file.lastModified === baseMtime) return null;
+    const text = await file.text();
+    if (text === baseText) { baseMtime = file.lastModified; return null; }
+    let theirs;
+    try { theirs = PF.migrate(JSON.parse(text)); } catch (e) { return null; } // half-written or broken: ours wins
+    const base = PF.migrate(JSON.parse(baseText));
+    const { data, changedByThem } = PF.merge.threeWay(base, PF.store.data, theirs);
+    const target = PF.store.data;
+    Object.keys(target).forEach(k => { if (!(k in data)) delete target[k]; });
+    Object.assign(target, data);
+    baseText = text;
+    baseMtime = file.lastModified;
+    return changedByThem;
+  }
+
+  // Called when the tab comes back into focus: pick up changes made
+  // elsewhere while this tab was in the background.
+  async function checkForChanges() {
+    if (writing || saveTimer) return false;
+    try {
+      const res = await syncFromDisk();
+      if (res && PF.app && PF.app.onExternalChange) PF.app.onExternalChange();
+      return res;
+    } catch (e) { return false; }
   }
 
   // On startup: if the browser still allows access to the remembered file,
@@ -105,7 +153,7 @@ PF.persistence = (function () {
   // one-click "open" button for it (reopenRemembered) instead of the picker.
   async function tryReopenLast() {
     if (!supportsFS) return null;
-    const handle = await idbGet("last");
+    const handle = await idbGet(LAST_KEY);
     if (!handle) return null;
     try {
       const perm = await handle.queryPermission({ mode: "readwrite" });
@@ -136,13 +184,31 @@ PF.persistence = (function () {
   }
 
   async function writeNow() {
+    saveTimer = null;
     if (!fileHandle || !PF.store.data) return;
+    if (writing) { writeAgain = true; return; }
+    writing = true;
     try {
-      const writable = await fileHandle.createWritable();
-      await writable.write(JSON.stringify(PF.store.data, null, 2));
-      await writable.close();
+      let merged = null;
+      try { merged = await syncFromDisk(); } catch (e) { console.error("שגיאה בבדיקת הקובץ", e); }
+      let text = JSON.stringify(PF.store.data, null, 2);
+      if (text !== baseText) {
+        if (PF.profile.beforeSave) {
+          PF.profile.beforeSave(PF.store.data);
+          text = JSON.stringify(PF.store.data, null, 2);
+        }
+        const writable = await fileHandle.createWritable();
+        await writable.write(text);
+        await writable.close();
+        baseText = text;
+        baseMtime = (await fileHandle.getFile()).lastModified;
+      }
+      if (merged && PF.app && PF.app.onExternalChange) PF.app.onExternalChange();
     } catch (e) {
       console.error("שגיאה בשמירת הקובץ", e);
+    } finally {
+      writing = false;
+      if (writeAgain) { writeAgain = false; writeNow(); }
     }
   }
 
@@ -157,7 +223,7 @@ PF.persistence = (function () {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "personal-finance.json";
+    a.download = FILE_NAME;
     a.click();
     URL.revokeObjectURL(url);
   }
@@ -180,6 +246,9 @@ PF.persistence = (function () {
     currentName: () => (fileHandle ? fileHandle.name : null),
     writeNow,
     scheduleSave,
+    checkForChanges,
+    idbGet,
+    idbSet,
     downloadJson,
     uploadJson,
     hasHandle: () => !!fileHandle

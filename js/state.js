@@ -26,7 +26,11 @@ PF.ACCOUNT_TYPES = {
   // received from someone else, e.g. family). Lets "transfer" cover that case
   // instead of being forced into type "expense"/"income" just because there's
   // no second tracked account for the other side.
-  external: "אדם אחר (מחוץ למעקב)"
+  external: "אדם אחר (מחוץ למעקב)",
+  // Joint app only: one per person — a shared purchase that one of you paid
+  // from your own money (card, cash, Bit). It never touches the joint
+  // account; it puts half its amount on "who owes whom" (see js/joint.js).
+  private: "כסף פרטי"
 };
 
 // Credit cards are NOT accounts with their own tracked balance — a purchase
@@ -184,6 +188,7 @@ function migrate(data) {
     data.accounts = data.accounts.filter(a => a.type !== "loan");
   }
 
+  if (PF.isJoint && PF.joint) PF.joint.migrate(data);
   return data;
 }
 PF.migrate = migrate;

@@ -557,3 +557,19 @@ label.fc-switch { position: relative; display: inline-block; width: 36px; height
   z-index: 50;
 }
 #toast.show { opacity: 1; }
+
+/* Joint-account app (joint.html): same layout, its own teal palette so the
+   two apps are never confused with each other. */
+body.joint {
+  --c-navy: #13282e;
+  --c-purple: #1f4b55;
+  --c-maroon: #225a66;
+  --c-rose: #2f8077;
+  --c-orange: #7cc4a9;
+  --c-pink: #bfe0d6;
+  --bg: #f4f8f7;
+  --border: #dbe8e5;
+  --muted: #6f8584;
+  --accent-soft: #e4f1ee;
+}
+body.joint nav#main-nav { background: linear-gradient(180deg, #13282e 0%, #1b3a40 100%); }

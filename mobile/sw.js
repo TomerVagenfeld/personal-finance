@@ -1,7 +1,7 @@
 // Bump this on every deploy of mobile/js/* or the shared js/* files it
 // loads — there's no build step to hash filenames automatically, so this is
 // the one manual step that busts the cache.
-const SHELL_CACHE = "pf-mobile-shell-v10";
+const SHELL_CACHE = "pf-mobile-shell-v11";
 
 const PRECACHE_URLS = [
   "./index.html",
@@ -17,6 +17,7 @@ const PRECACHE_URLS = [
   "./js/mobile-app.js",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
+  "../js/profile.js",
   "../js/state.js",
   "../js/accounts.js",
   "../js/loans.js",

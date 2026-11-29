@@ -16,7 +16,8 @@ PF.app = (function () {
       PF.views.start(root);
       return;
     }
-    const view = PF.views[currentRoute] || PF.views.dashboard;
+    // The joint app can replace a page with its own version ("joint_<route>").
+    const view = (PF.isJoint && PF.views["joint_" + currentRoute]) || PF.views[currentRoute] || PF.views.dashboard;
     view(root);
   }
 
@@ -34,9 +35,22 @@ PF.app = (function () {
     PF.persistence.tryReopenLast().then(result => {
       render();
     });
+
+    // Changes saved elsewhere (another tab, the other computer, the other
+    // person in the joint app) are merged in when this tab comes back.
+    const recheck = () => { if (document.visibilityState === "visible") PF.persistence.checkForChanges(); };
+    window.addEventListener("focus", recheck);
+    document.addEventListener("visibilitychange", recheck);
   }
 
-  return { navigate, render, init };
+  // The data file was changed elsewhere and merged into this tab. Re-render,
+  // except on the import page, which holds files not yet added.
+  function onExternalChange() {
+    PF.ui.toast("הקובץ עודכן במקום אחר — השינויים מוזגו");
+    if (currentRoute !== "import") render();
+  }
+
+  return { navigate, render, init, onExternalChange, route: () => currentRoute };
 })();
 
 document.addEventListener("DOMContentLoaded", PF.app.init);

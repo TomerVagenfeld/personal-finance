@@ -106,6 +106,7 @@ PF.ui = (function () {
   // from one choke point (e.g. the top of your render function) rather than
   // after every single input, so nothing is missed.
   function persistentObject(key, defaults) {
+    key = PF.profile.prefsPrefix + key; // the two apps keep separate view settings
     const state = { ...defaults };
     try {
       const raw = localStorage.getItem(key);

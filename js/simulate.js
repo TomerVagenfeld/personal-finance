@@ -318,7 +318,7 @@ PF.simulate = (function () {
   function save() { PF.store.touch(); }
 
   // Per-device view preferences.
-  const PREFS_KEY = "pf_simulation_prefs_v7";
+  const PREFS_KEY = PF.profile.prefsPrefix + "pf_simulation_prefs_v7";
   const LEGACY_KEY = "pf_simulation_scenario_v6";
   const prefs = { horizon: 3, includeAccountIds: null, activeScenarioId: null };
   let prefsLoaded = false;
@@ -333,6 +333,7 @@ PF.simulate = (function () {
 
   // One-time move of the old browser-only state (v6) into the data file.
   function migrateLegacy() {
+    if (PF.isJoint) return; // the old browser-only state belongs to the personal app
     let legacy = null;
     try { legacy = JSON.parse(localStorage.getItem(LEGACY_KEY) || "null"); } catch (e) { /* ignore */ }
     if (!legacy) return;

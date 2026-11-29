@@ -51,6 +51,7 @@ PF.household = (function () {
   // Spending from the joint account itself is the joint account's own, not
   // a household purchase you paid for.
   function isHousehold(t) {
+    if (PF.isJoint) return false; // the joint app is the household itself
     if (t.type !== "expense" || t.household === false || t.loanId || t.installmentTotal) return false;
     if (sharedIds().has(t.accountId)) return false;
     return t.household === true || matchesPattern(t.payee);

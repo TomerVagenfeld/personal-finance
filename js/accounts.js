@@ -79,7 +79,7 @@ PF.accounts = {
   // transfer into either still reduces the headline total (money leaving
   // what you count as yours). A loan debt isn't in this list at all anymore
   // — it's not an account, see PF.loans.
-  EXCLUDED_FROM_TOTAL: ["shared_bank", "external"],
+  EXCLUDED_FROM_TOTAL: ["shared_bank", "external", "private"],
 
   liquidTotal() {
     const data = PF.store.data;
