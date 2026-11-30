@@ -495,6 +495,17 @@ label.fc-switch { position: relative; display: inline-block; width: 36px; height
 tr:hover .txn-comment.empty .txn-comment-btn, .ins-todo-row:hover .txn-comment.empty .txn-comment-btn,
 .kpi-breakdown-row:hover .txn-comment.empty .txn-comment-btn, .txn-comment-btn:focus-visible { opacity: 1; }
 input[type=text].txn-comment-input { font-size: 12.5px; padding: 3px 7px; width: min(260px, 100%); margin-top: 2px; }
+/* Cal download controls on the import page */
+.cal-ctl { margin-bottom: 4px; }
+.cal-run { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.cal-run > .grow { flex: 1 1 200px; min-width: 0; }
+.cal-spin { width: 14px; height: 14px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: cal-spin .8s linear infinite; flex: none; }
+@keyframes cal-spin { to { transform: rotate(360deg); } }
+.cal-sched { margin-top: 8px; }
+.cal-sched-body { display: flex; flex-direction: column; gap: 8px; padding: 6px 0 2px; font-size: 13.5px; }
+.cal-sched-body > div { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.cal-lbl { min-width: 70px; color: var(--muted, #6b7280); }
+.cal-day { display: inline-flex; align-items: center; gap: 3px; margin-inline-end: 6px; cursor: pointer; }
 .ins-tab-count { margin-inline-start: 6px; background: #fdecec; color: #b91c1c; }
 
 .ins-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--muted); margin: 4px 0 8px; }

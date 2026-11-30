@@ -24,14 +24,35 @@ days already imported are skipped by the duplicate check.
 
 Inbar's card (1320) is under her own Cal user, so it isn't in these files.
 
+## Controlling it from the app
+
+`helper.mjs` is a small local server that the personal app's import page talks
+to ("📥 קבצים חדשים מכאל"):
+
+- **⬇ הורד עכשיו מכאל** starts a run, shows what it's doing (waiting for your
+  login, which account it's on), and has a stop button. When a run started
+  there ends, its new files load into the preview by themselves.
+- **⏰ הורדה אוטומטית** sets the schedule: on/off, weekdays, days of the month,
+  time. Default: Sundays and the 9th, 09:00. A run that was due while the
+  computer was off or asleep runs once when it's back.
+- The last run: when, how many rows per account, or why it stopped.
+
+The helper listens on 127.0.0.1:47811 only. Every request needs the token it
+writes at startup to `.cal-fetch-token` in the personal cal-imports folder (the
+first account's folder, or `controlFolder` in config.json); the app reads it
+through the folder you picked, so another web page can't use the helper. The
+joint app only lists files, it doesn't control downloads. State and log:
+`%LOCALAPPDATA%\cal-fetch\helper-state.json`, `helper-log.txt`.
+
 ## Setup
 
 ```powershell
 cd tools\cal-fetch
 npm install
 copy config.example.json config.json   # then fill in the accounts
-node cal-fetch.mjs                     # a first run, by hand
-powershell -ExecutionPolicy Bypass -File schedule.ps1   # Sundays + the 9th, 09:00
+node cal-fetch.mjs                     # a first run, by hand (optional)
+powershell -ExecutionPolicy Bypass -File setup.ps1   # start the helper now and at every logon
 ```
 
-`schedule.ps1 -Remove` removes the scheduled task.
+`setup.ps1 -Remove` stops the helper and removes its task. Re-run `setup.ps1`
+after changing `helper.mjs` or `config.json` so the helper restarts.

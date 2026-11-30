@@ -69,6 +69,9 @@ PF.views.import = function (root) {
     const KEY = (PF.profile.id || "personal") + "-cal-dir";
     const box = h("div", { class: "card" });
     let dir = null;
+    const ctl = h("div", { class: "cal-ctl" });
+    const filesEl = h("div", {});
+    let fresh = [];
 
     async function paint() {
       box.innerHTML = "";
@@ -86,31 +89,142 @@ PF.views.import = function (root) {
           " ", h("button", { class: "small ghost", onclick: pick }, ["תיקייה אחרת"]));
         return;
       }
+      if (!PF.isJoint) { box.append(ctl); refreshControl(); }
+      box.append(filesEl);
+      await paintFiles();
+    }
+
+    async function paintFiles() {
+      filesEl.innerHTML = "";
       const files = [];
       try {
         for await (const entry of dir.values()) {
           if (entry.kind === "file" && /\.xlsx$/i.test(entry.name)) files.push(await entry.getFile());
         }
       } catch (e) {
-        box.append(h("p", { class: "sim-note" }, [`לא הצלחתי לקרוא את ${dir.name}: ${e.message}`]), h("button", { class: "small", onclick: pick }, ["בחירה מחדש"]));
+        filesEl.append(h("p", { class: "sim-note" }, [`לא הצלחתי לקרוא את ${dir.name}: ${e.message}`]), h("button", { class: "small", onclick: pick }, ["בחירה מחדש"]));
         return;
       }
       files.sort((a, b) => b.lastModified - a.lastModified);
       const done = imported();
-      const fresh = files.filter(f => done[f.name] !== f.lastModified);
-      box.append(h("p", { class: "sim-note", style: "margin-top:0" }, [
+      fresh = files.filter(f => done[f.name] !== f.lastModified);
+      filesEl.append(h("p", { class: "sim-note", style: "margin-top:10px" }, [
         `תיקייה: ${dir.name} · `,
         files.length ? `הקובץ האחרון: ${files[0].name} (${new Date(files[0].lastModified).toLocaleDateString("he-IL")})` : "עדיין אין בה קבצים",
         " · ", h("button", { class: "small ghost", onclick: pick }, ["החלפה"])
       ]));
-      if (!fresh.length) { box.append(h("p", {}, [files.length ? "✓ הכל כבר יובא." : "הקבצים יגיעו בהרצה הבאה של הסקריפט."])); return; }
-      box.append(
+      if (!fresh.length) { filesEl.append(h("p", {}, [files.length ? "✓ הכל כבר יובא." : "הקבצים יגיעו בהורדה הבאה מכאל."])); return; }
+      filesEl.append(
         h("div", {}, fresh.map(f => h("div", { class: "ins-todo-row" }, [
           h("span", { class: "grow" }, [f.name]),
           h("span", { class: "ins-todo-date" }, [new Date(f.lastModified).toLocaleDateString("he-IL")])
         ]))),
         h("button", { class: "primary", style: "margin-top:10px", onclick: () => addFiles(fresh, true) },
           [fresh.length === 1 ? "טען לתצוגה מקדימה" : `טען ${fresh.length} קבצים לתצוגה מקדימה`]));
+    }
+
+    // ---- the cal-fetch helper (tools/cal-fetch/helper.mjs), personal app only ----
+    // It runs on this computer; the app reaches it on 127.0.0.1 with the token
+    // the helper writes into this folder (".cal-fetch-token"). Download now,
+    // progress, the last run, and the automatic schedule. A download started
+    // here loads its new files into the preview when it ends.
+    const HELPER = "http://127.0.0.1:" + (PF.CAL_HELPER_PORT || 47811);
+    const ACC = { personal: "החשבון האישי", joint: "החשבון המשותף" };
+    const DAYS = ["א׳", "ב׳", "ג׳", "ד׳", "ה׳", "ו׳", "ש׳"];
+    let token = null, pollTimer = null, autoLoad = false, wasRunning = false, schedOpen = false;
+
+    async function call(method, p, body, retried) {
+      if (!token) token = (await (await (await dir.getFileHandle(".cal-fetch-token")).getFile()).text()).trim();
+      const r = await fetch(HELPER + p, { method, headers: { "X-Cal-Token": token, ...(body ? { "Content-Type": "application/json" } : {}) },
+        body: body ? JSON.stringify(body) : undefined });
+      if (r.status === 403 && !retried) { token = null; return call(method, p, body, true); } // helper restarted with a new token
+      if (!r.ok && r.status !== 409) throw new Error("helper " + r.status);
+      return r.json();
+    }
+
+    async function refreshControl() {
+      clearTimeout(pollTimer);
+      let st;
+      try { st = await call("GET", "/status"); } catch (e) { token = null; paintControl(null); return; }
+      paintControl(st);
+      // Every 2s during a download; every 30s otherwise, so a scheduled one shows up too.
+      pollTimer = setTimeout(() => { if (box.isConnected) refreshControl(); }, st.running ? 2000 : 30000);
+      if (st.running) {
+        wasRunning = true;
+      } else if (wasRunning) {
+        wasRunning = false;
+        await paintFiles();
+        if (autoLoad && st.lastRun && st.lastRun.ok && fresh.length) { autoLoad = false; addFiles(fresh, true); }
+        autoLoad = false;
+      }
+    }
+
+    const when = iso => new Date(iso).toLocaleString("he-IL", { weekday: "short", day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" });
+    function lastRunText(lr) {
+      if (!lr) return "עוד לא הייתה הורדה.";
+      if (!lr.ok) return `הורדה אחרונה (${when(lr.endedAt)}) נעצרה: ${lr.message || "שגיאה"}`;
+      const parts = (lr.files || []).map(f => { const l = (f.name.match(/^cal-([^-]+)-/) || [])[1]; return `${ACC[l] || l} ${f.rows} שורות`; });
+      return `הורדה אחרונה: ${when(lr.endedAt)} ✓ ${parts.join(" · ")}`;
+    }
+
+    function paintControl(st) {
+      ctl.innerHTML = "";
+      if (!st) {
+        ctl.append(h("p", { class: "sim-note", style: "margin-top:0" }, [
+          "ההורדה האוטומטית מכאל לא פעילה במחשב הזה (העוזר המקומי לא עונה). להפעלה: tools\\cal-fetch\\setup.ps1. ",
+          h("button", { class: "small ghost", onclick: refreshControl }, ["בדוק שוב"])
+        ]));
+        return;
+      }
+      if (st.running) {
+        const s = st.step || {}, acc = ACC[s.account] || s.account;
+        const text = s.key === "login" ? "נפתח חלון של כאל — התחבר/י שם (לחיצה על \"כניסה\")."
+          : s.key === "switching" ? `עובר ל${acc}…` : s.key === "exporting" ? `מוריד את ${acc}…` : s.key === "saved" ? "שומר…" : s.key === "loggedin" ? "מחובר לכאל, ממשיך…" : "פותח את כאל…";
+        ctl.append(h("div", { class: "cal-run" }, [h("span", { class: "cal-spin", "aria-hidden": "true" }), h("span", { class: "grow" }, [text]),
+          h("button", { class: "small ghost", onclick: async () => { await call("POST", "/stop").catch(() => {}); refreshControl(); } }, ["עצור"])]));
+      } else {
+        ctl.append(h("div", { class: "cal-run" }, [
+          h("button", { class: "primary", onclick: async () => {
+            autoLoad = true;
+            try { await call("POST", "/run"); } catch (e) { PF.ui.toast("לא הצלחתי להתחיל את ההורדה"); }
+            refreshControl();
+          } }, ["⬇ הורד עכשיו מכאל"]),
+          h("span", { class: "sim-note grow" }, [lastRunText(st.lastRun)])
+        ]));
+      }
+      ctl.append(scheduleEl(st));
+    }
+
+    function scheduleEl(st) {
+      const s = st.schedule;
+      const summary = !s.enabled ? "כבויה"
+        : [s.weekdays.length ? "בימי " + s.weekdays.map(d => DAYS[d]).join(", ") : null, s.monthDays.length ? "ב-" + s.monthDays.join(", ") + " בחודש" : null]
+          .filter(Boolean).join(" וגם ") + ` בשעה ${s.time}` + (st.nextRun ? ` · הבאה: ${when(st.nextRun)}` : "");
+      const en = h("input", { type: "checkbox" }); en.checked = s.enabled;
+      const dayBoxes = DAYS.map((d, i) => { const cb = h("input", { type: "checkbox" }); cb.checked = s.weekdays.includes(i); return { cb, el: h("label", { class: "cal-day" }, [cb, d]) }; });
+      const md = h("input", { type: "text", value: s.monthDays.join(", "), placeholder: "למשל 9", style: "width:110px" });
+      const tm = h("input", { type: "time", value: s.time });
+      const save = h("button", { class: "small", onclick: async () => {
+        const monthDays = md.value.split(/[,\s]+/).filter(Boolean).map(Number);
+        if (monthDays.some(n => !Number.isInteger(n) || n < 1 || n > 31)) { PF.ui.toast("ימים בחודש: מספרים בין 1 ל-31"); return; }
+        const body = { enabled: en.checked, weekdays: dayBoxes.map((x, i) => (x.cb.checked ? i : -1)).filter(i => i >= 0), monthDays, time: tm.value || "09:00" };
+        try { await call("POST", "/settings", body); PF.ui.toast("נשמר"); } catch (e) { PF.ui.toast("לא נשמר"); }
+        refreshControl();
+      } }, ["שמור"]);
+      const det = h("details", { class: "fc-details cal-sched" }, [
+        h("summary", {}, [`⏰ הורדה אוטומטית: ${summary}`]),
+        h("div", { class: "cal-sched-body" }, [
+          h("label", { class: "cal-day" }, [en, "פעילה"]),
+          h("div", {}, [h("span", { class: "cal-lbl" }, ["בימים"]), ...dayBoxes.map(x => x.el)]),
+          h("div", {}, [h("span", { class: "cal-lbl" }, ["ובתאריכים"]), md, h("span", { class: "sim-note" }, [" בכל חודש (מופרדים בפסיק)"])]),
+          h("div", {}, [h("span", { class: "cal-lbl" }, ["בשעה"]), tm]),
+          h("div", {}, [save]),
+          h("p", { class: "sim-note", style: "margin:4px 0 0" }, ["בכל הורדה נפתח חלון של כאל ומחכה שתלחץ/י \"כניסה\". אם המחשב כבוי או ישן בשעה הזו, ההורדה תרוץ כשהוא חוזר."])
+        ])
+      ]);
+      det.open = schedOpen;
+      det.addEventListener("toggle", () => { schedOpen = det.open; });
+      return det;
     }
 
     async function pick() {
