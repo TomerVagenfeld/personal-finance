@@ -483,6 +483,18 @@ label.fc-switch { position: relative; display: inline-block; width: 36px; height
 .ins-chip { display: inline-block; background: #f1e7e4; color: var(--muted); border-radius: 999px; padding: 1px 8px; font-size: 11px; font-weight: 600; margin-inline-start: 6px; vertical-align: middle; }
 .ins-chip.bad { background: #fdecec; color: #b91c1c; }
 .ins-chip.good { background: #e9f8ef; color: #15803d; }
+/* A comment on a transaction (PF.ui.comment): a faint 💬 to add one, or the
+   comment on its own line under the description. */
+.txn-comment { display: inline-block; margin-inline-start: 6px; vertical-align: middle; max-width: 100%; }
+.txn-comment:not(.empty) { display: block; margin: 2px 0 0; }
+.txn-comment-btn { background: none; border: 0; padding: 0 2px; margin: 0; font-size: 12px; line-height: 1.4; color: var(--muted);
+  cursor: pointer; text-align: start; white-space: normal; overflow-wrap: anywhere; border-radius: 4px; }
+.txn-comment:not(.empty) .txn-comment-btn { color: #7a4b5c; }
+.txn-comment-btn:hover { background: var(--accent-soft); }
+.txn-comment.empty .txn-comment-btn { opacity: .35; }
+tr:hover .txn-comment.empty .txn-comment-btn, .ins-todo-row:hover .txn-comment.empty .txn-comment-btn,
+.kpi-breakdown-row:hover .txn-comment.empty .txn-comment-btn, .txn-comment-btn:focus-visible { opacity: 1; }
+input[type=text].txn-comment-input { font-size: 12.5px; padding: 3px 7px; width: min(260px, 100%); margin-top: 2px; }
 .ins-tab-count { margin-inline-start: 6px; background: #fdecec; color: #b91c1c; }
 
 .ins-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--muted); margin: 4px 0 8px; }

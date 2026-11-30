@@ -246,7 +246,7 @@ PF.jointUI = (function () {
         [J().debtLabel(dbt)],
         [
           dbt.opening ? line(`פתיחה (${shortDate(dbt.opening.date)}): ${dbt.opening.note || ""}`, money(dbt.opening.amount)) : null,
-          ...dbt.rows.slice(0, 8).map(r => line(`${shortDate(r.t.date)} ${r.t.payee || (r.t.type === "transfer" ? "החזר חוב" : "")}`, (r.delta > 0 ? "+" : "−") + money(Math.abs(r.delta)))),
+          ...dbt.rows.slice(0, 8).map(r => line(h("span", {}, [`${shortDate(r.t.date)} ${r.t.payee || (r.t.type === "transfer" ? "החזר חוב" : "")}`, PF.ui.comment(r.t)]), (r.delta > 0 ? "+" : "−") + money(Math.abs(r.delta)))),
           h("div", { class: "sim-note", style: "font-size:12px; margin-top:6px" }, ["קנייה משותפת מכסף פרטי: השני/ה חייב/ת חצי. קניות מהחשבון המשותף ומהכרטיסים 1338/1320 לא יוצרות חוב."])
         ]),
       stat(`הוצאות ב${monthLabel(cur)}`, h("span", {}, [money(spent)]), "",
@@ -254,7 +254,7 @@ PF.jointUI = (function () {
         Object.entries(byCat).sort((a, b) => b[1] - a[1]).map(([k, v]) => line(k ? (PF.categories.byId(k) || {}).name || "?" : "לא מסווג", money(v)))),
       stat(`🐶 דולי ב${monthLabel(cur)}`, h("span", {}, [money(dolly.ongoing + dolly.oneTime)]), "",
         [`שוטף ${money(dolly.ongoing)} · חד-פעמי ${money(dolly.oneTime)}`],
-        dolly.rows.map(t => line(`${shortDate(t.date)} ${t.payee}${J().dollyOneTime(t) ? " (חד-פעמי)" : ""}`, money(t.amount))))
+        dolly.rows.map(t => line(h("span", {}, [`${shortDate(t.date)} ${t.payee}${J().dollyOneTime(t) ? " (חד-פעמי)" : ""}`, PF.ui.comment(t)]), money(t.amount))))
     ]));
     root.appendChild(quickForms(() => PF.app.render(), plan));
 
@@ -268,7 +268,7 @@ PF.jointUI = (function () {
           const cls = t.type === "income" ? "income" : t.type === "expense" ? "expense" : "";
           return h("tr", {}, [
             h("td", {}, [shortDate(t.date)]),
-            h("td", {}, [t.payee || "-", ...rowBadges(t, () => PF.app.render())]),
+            h("td", {}, [t.payee || "-", ...rowBadges(t, () => PF.app.render()), PF.ui.comment(t)]),
             h("td", {}, [t.type === "transfer" ? PF.transactions.transferLabel(t) : (cat ? cat.name : "לא מסווג")]),
             h("td", {}, [card ? card.name : ""]),
             h("td", { class: "amount " + cls }, [money(t.amount)])

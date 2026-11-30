@@ -214,7 +214,7 @@ PF.views.transactions = function (root) {
     const amountClass = t.type === "income" ? "income" : t.type === "expense" ? "expense" : "";
     return h("tr", {}, [
       h("td", {}, [t.date]),
-      h("td", {}, [t.payee || "-"]),
+      h("td", {}, [t.payee || "-", PF.ui.comment(t)]),
       catCell,
       h("td", {}, [card ? card.name : "-"]),
       h("td", {}, [typeLabel]),
@@ -243,6 +243,7 @@ PF.views.transactions = function (root) {
     const dateInput = h("input", { type: "date", value: PF.ui.todayStr() });
     const amountInput = h("input", { type: "number", step: "0.01" });
     const payeeInput = h("input", { type: "text", placeholder: "תיאור / בית עסק" });
+    const commentInput = h("input", { type: "text", placeholder: "מה זה היה? (לא חובה)", maxlength: "300" });
 
     const accountSelect = h("select", {}, PF.ui.accountOptions());
     const categoryPicker = PF.ui.categoryPicker("expense", null);
@@ -287,6 +288,7 @@ PF.views.transactions = function (root) {
       dateInput.value = t.date;
       amountInput.value = t.amount;
       payeeInput.value = t.payee || "";
+      commentInput.value = t.comment || "";
       if (t.type === "transfer") {
         fromSelect.value = t.fromAccountId;
         toSelect.value = t.toAccountId;
@@ -309,6 +311,7 @@ PF.views.transactions = function (root) {
       dateInput.value = PF.ui.todayStr();
       amountInput.value = "";
       payeeInput.value = "";
+      commentInput.value = "";
       cardSelect.value = "";
       titleEl.textContent = "הוספת תנועה";
       submitBtn.textContent = "שמור תנועה";
@@ -330,6 +333,7 @@ PF.views.transactions = function (root) {
         h("div", { class: "field" }, [h("label", {}, ["תיאור"]), payeeInput]),
         accountWrap, categoryWrap, cardWrap, fromWrap, toWrap
       ]),
+      h("div", { class: "row" }, [h("div", { class: "field" }, [h("label", {}, ["הערה"]), commentInput])]),
       h("div", { class: "row", style: "flex:0 0 auto" }, [submitBtn, cancelBtn])
     ]);
 
@@ -349,9 +353,11 @@ PF.views.transactions = function (root) {
       }
       if (editingId) {
         PF.transactions.update(editingId, patch);
+        PF.transactions.setComment(editingId, commentInput.value);
         PF.ui.toast("התנועה עודכנה");
       } else {
-        PF.transactions.add(patch);
+        const added = PF.transactions.add(patch);
+        PF.transactions.setComment(added.id, commentInput.value);
         PF.ui.toast("התנועה נשמרה");
       }
       resetForm();

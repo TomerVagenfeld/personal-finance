@@ -33,6 +33,47 @@ PF.ui = (function () {
     toast._t = setTimeout(() => el.classList.remove("show"), 2200);
   }
 
+  // A comment on a transaction, editable wherever the row is shown: the text
+  // after 💬, or a faint 💬 to add one. Click, type, Enter (or click away) to
+  // save; Esc to cancel; an empty comment removes it. Reads the row by id, so
+  // a copy of the row (as some lists hold) still edits the real one.
+  function comment(t) {
+    const id = t.id;
+    const current = () => ((PF.store.data.transactions.find(x => x.id === id) || t).comment || "");
+    const wrap = h("span", { class: "txn-comment" });
+    function show() {
+      wrap.innerHTML = "";
+      const text = current();
+      wrap.classList.toggle("empty", !text);
+      wrap.appendChild(h("button", { type: "button", class: "txn-comment-btn", title: text ? "ערוך הערה" : "הוסף הערה",
+        "aria-label": text ? "ערוך הערה: " + text : "הוסף הערה",
+        onclick: e => { e.stopPropagation(); edit(); } }, text ? ["💬 " + text] : ["💬"]));
+    }
+    function edit() {
+      wrap.innerHTML = "";
+      wrap.classList.remove("empty");
+      const input = h("input", { type: "text", class: "txn-comment-input", value: current(), placeholder: "מה זה היה?", maxlength: "300" });
+      let closed = false;
+      const close = save => {
+        if (closed) return;
+        closed = true;
+        if (save) PF.transactions.setComment(id, input.value);
+        t.comment = current() || undefined;
+        show();
+      };
+      input.addEventListener("keydown", e => {
+        if (e.key === "Enter") { e.preventDefault(); close(true); }
+        else if (e.key === "Escape") { e.preventDefault(); close(false); }
+      });
+      input.addEventListener("blur", () => close(true));
+      input.addEventListener("click", e => e.stopPropagation());
+      wrap.appendChild(input);
+      input.focus();
+    }
+    show();
+    return wrap;
+  }
+
   function accountOptions(selectedId) {
     return PF.accounts.all().map(a =>
       h("option", { value: a.id, selected: a.id === selectedId || false }, [`${a.name} (${PF.ACCOUNT_TYPES[a.type]})`])
@@ -118,5 +159,5 @@ PF.ui = (function () {
     return { state, save };
   }
 
-  return { h, money, todayStr, toast, accountOptions, categoryOptions, cardOptions, categoryPicker, persistentObject };
+  return { h, money, todayStr, toast, comment, accountOptions, categoryOptions, cardOptions, categoryPicker, persistentObject };
 })();

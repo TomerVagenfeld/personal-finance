@@ -160,7 +160,7 @@ PF.views.insights = function (root) {
   function todo() {
     const items = [];
     alerts.forEach(a => items.push(todoItem("⚠️", "bad",
-      [a.payee, " · ", num(money(a.amount)), " · ", S.shortDate(a.date)], a.text,
+      [a.payee, " · ", num(money(a.amount)), " · ", S.shortDate(a.date), a.txn ? PF.ui.comment(a.txn) : null], a.text,
       [h("button", { class: "small", onclick: () => { I.dismissAlert(a.id); PF.app.render(); } }, ["בדקתי, תקין"])])));
 
     if (jp) jointTodo(items);
@@ -168,7 +168,7 @@ PF.views.insights = function (root) {
     if (!PF.isJoint && joint.open.length) {
       const list = h("div", { class: "ins-todo-list", hidden: true }, joint.open.map(t => h("div", { class: "ins-todo-row" }, [
         h("span", { class: "ins-todo-date" }, [S.shortDate(t.date)]),
-        h("span", { class: "grow" }, [t.payee || "-", HH.byRule(t) ? h("span", { class: "ins-chip" }, ["לפי שם החנות"]) : null]),
+        h("span", { class: "grow" }, [t.payee || "-", HH.byRule(t) ? h("span", { class: "ins-chip" }, ["לפי שם החנות"]) : null, PF.ui.comment(t)]),
         h("b", { class: "fc-num" }, [money(t.amount)]),
         h("button", { class: "small", onclick: () => { HH.setClaimed([t.id], true); PF.app.render(); } }, ["הוחזר לי"]),
         h("button", { class: "small ghost", title: "לא קנייה לבית — להחזיר לחישוב ההוצאות שלך", onclick: () => { HH.setTag(t.id, false); PF.app.render(); } }, ["אישי"])
@@ -355,7 +355,7 @@ PF.views.insights = function (root) {
         joint.claimed.length ? h("div", { class: "sim-note", style: "font-size:12.5px; margin:4px 0" }, [`כבר הוחזרו: ${joint.claimed.map(t => `${t.payee} ${money(t.amount)}`).join(" · ")}`]) : null,
         ...before.map(t => h("div", { class: "ins-todo-row" }, [
           h("span", { class: "ins-todo-date" }, [S.shortDate(t.date)]),
-          h("span", { class: "grow" }, [t.payee || "-", h("span", { class: "ins-chip" }, ["לפני המשותף"])]),
+          h("span", { class: "grow" }, [t.payee || "-", h("span", { class: "ins-chip" }, ["לפני המשותף"]), PF.ui.comment(t)]),
           h("b", { class: "fc-num" }, [money(t.amount)]),
           h("button", { class: "small ghost", title: "לא קנייה לבית — להחזיר לחישוב ההוצאות שלך", onclick: () => { HH.setTag(t.id, false); PF.app.render(); } }, ["אישי"])
         ]))
@@ -476,7 +476,7 @@ PF.views.insights = function (root) {
       ])]) : null,
       h("div", { style: "margin-top:12px" }, rows.map(t => h("div", { class: "ins-todo-row" }, [
         h("span", { class: "ins-todo-date" }, [S.shortDate(t.date)]),
-        h("span", { class: "grow" }, [t.payee || "-", t.installmentTotal ? h("span", { class: "ins-chip" }, [`תשלום ${t.installmentIndex || 1}/${t.installmentTotal}`]) : null]),
+        h("span", { class: "grow" }, [t.payee || "-", t.installmentTotal ? h("span", { class: "ins-chip" }, [`תשלום ${t.installmentIndex || 1}/${t.installmentTotal}`]) : null, PF.ui.comment(t)]),
         h("b", { class: "fc-num" }, [money(t.amount)]),
         h("button", { class: "small" + (J.dollyOneTime(t) ? "" : " ghost"), title: "הוצאה חד-פעמית לא נכנסת לחודש רגיל",
           onclick: () => { J.setOneTime(t.id, !J.dollyOneTime(t)); PF.app.render(); } }, [J.dollyOneTime(t) ? "חד-פעמי" : "שוטף"])
@@ -538,7 +538,7 @@ PF.views.insights = function (root) {
           [o.perDay != null ? `${money(o.perDay)} ליום` : null, o.avgAmount ? `ממוצע ${money(o.avgAmount)} למילוי` : null], null),
         stat("רכב: טיפולים ורישוי", avg.car != null ? money(avg.car) : "—", "",
           ["ממוצע לחודש — בפועל לא כל חודש"],
-          T.rows.filter(x => x.group === "car").map(({ t }) => line(`${d(t.date)} ${t.payee}`, money(t.amount))))
+          T.rows.filter(x => x.group === "car").map(({ t }) => line(h("span", {}, [`${d(t.date)} ${t.payee}`, PF.ui.comment(t)]), money(t.amount))))
       ]),
       h("div", { class: "chart-wrap fc-chart", style: "height:220px" }, [h("canvas", { id: "ins-fuel-chart" })]),
       compareEl,
@@ -546,7 +546,8 @@ PF.views.insights = function (root) {
         h("summary", {}, ["כל המילויים"]),
         ...T.fills.slice().reverse().map(f => h("div", { class: "ins-todo-row" }, [
           h("span", { class: "ins-todo-date" }, [d(f.date)]),
-          h("span", { class: "grow" }, [f.rows.map(t => t.payee).join(" + "), h("span", { class: "ins-chip" + (f.method === "cash" ? " good" : "") }, [METHOD[f.method]])]),
+          h("span", { class: "grow" }, [f.rows.map(t => t.payee).join(" + "), h("span", { class: "ins-chip" + (f.method === "cash" ? " good" : "") }, [METHOD[f.method]]),
+            ...f.rows.map(t => PF.ui.comment(t))]),
           h("span", { class: "fc-item-note" }, [f.gap != null ? `${f.gap} ימים מהקודם` : "הראשון"]),
           h("b", { class: "fc-num" }, [money(f.amount)])
         ]))

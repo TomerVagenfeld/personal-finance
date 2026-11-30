@@ -32,7 +32,7 @@ PF.transactions = {
       // isn't blank), but that's not a real category - without this they
       // looked "already classified" and leaked into this filter.
       if (unclassified && (t.type === "transfer" || t.categoryId || t.isAdjustment)) return false;
-      if (q && !`${t.payee || ""} ${t.notes || ""}`.toLowerCase().includes(q)) return false;
+      if (q && !`${t.payee || ""} ${t.notes || ""} ${t.comment || ""}`.toLowerCase().includes(q)) return false;
       return true;
     });
   },
@@ -60,6 +60,17 @@ PF.transactions = {
     if (!t) return;
     Object.assign(t, patch);
     if (t.payee && t.categoryId) PF.payeeRules.learn(t.payee, t.categoryId);
+    PF.store.touch();
+  },
+
+  // Your own comment on a row ("what was this?"). Kept apart from `notes`,
+  // which comes from the imported file and is read for installments.
+  setComment(id, text) {
+    const t = PF.store.data.transactions.find(x => x.id === id);
+    if (!t) return;
+    const v = String(text || "").trim();
+    if ((t.comment || "") === v) return;
+    if (v) t.comment = v; else delete t.comment;
     PF.store.touch();
   },
 

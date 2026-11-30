@@ -257,7 +257,7 @@ PF.insights = (function () {
       const id = `${type}|${S.normPayee(t.payee)}|${t.date}|${t.amount}`;
       if (dismissed.has(id)) return;
       if (incoming ? !t.__incoming : t.date < S.addDays(today, -90)) return;
-      alerts.push({ id, type, payee: t.payee, amount: t.amount, date: t.date, text, incoming: !!t.__incoming });
+      alerts.push({ id, type, payee: t.payee, amount: t.amount, date: t.date, text, incoming: !!t.__incoming, txn: t.__incoming ? null : t });
     };
     Object.values(groups).forEach(g => {
       g.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
