@@ -12,12 +12,22 @@ PF.views.import = function (root) {
     fileInput
   ]));
 
+  const calBox = calFolderBox();
+  if (calBox) root.appendChild(calBox);
+
   const resultsRoot = h("div", {});
   root.appendChild(resultsRoot);
 
   async function onFiles(ev) {
-    const files = Array.from(ev.target.files || []);
+    await addFiles(Array.from(ev.target.files || []));
+  }
+
+  // fromFolder: the files came from the Cal downloads folder (see
+  // calFolderBox) — each batch remembers its file so a committed import
+  // marks it as done there.
+  async function addFiles(files, fromFolder) {
     for (const file of files) {
+      const before = batches.length;
       try {
         const wb = await PF.importParse.readWorkbook(file);
         const profile = PF.importProfiles.detectProfile(wb);
@@ -42,9 +52,88 @@ PF.views.import = function (root) {
       } catch (e) {
         PF.ui.toast(`שגיאה בקריאת ${file.name}: ${e.message}`);
       }
+      if (fromFolder && batches.length > before) batches[batches.length - 1].calFile = { name: file.name, lastModified: file.lastModified };
     }
     fileInput.value = "";
     renderBatches();
+  }
+
+  // ---- Cal downloads folder ---------------------------------------------------------------
+  // tools/cal-fetch downloads Cal's 90-day export for each account into a
+  // "cal-imports" folder on a schedule. Pick that folder once; new files are
+  // listed here and load into the usual preview. Overlapping days are already
+  // in the file, so the duplicate check skips them. Which files were imported
+  // is remembered per browser.
+  function calFolderBox() {
+    if (!window.showDirectoryPicker) return null;
+    const KEY = (PF.profile.id || "personal") + "-cal-dir";
+    const box = h("div", { class: "card" });
+    let dir = null;
+
+    async function paint() {
+      box.innerHTML = "";
+      box.appendChild(h("h3", {}, ["📥 קבצים חדשים מכאל"]));
+      if (!dir) dir = await PF.store.idbGet(KEY).catch(() => null);
+      if (!dir) {
+        box.append(h("p", { class: "sim-note" }, ["הסקריפט שמוריד את העסקאות מכאל שומר אותן בתיקייה cal-imports. בחרו אותה פעם אחת, ומאז הקבצים החדשים יופיעו כאן."]),
+          h("button", { class: "primary", onclick: pick }, ["בחירת התיקייה"]));
+        return;
+      }
+      const perm = await dir.queryPermission({ mode: "read" }).catch(() => "denied");
+      if (perm !== "granted") {
+        box.append(h("p", { class: "sim-note" }, [`התיקייה ${dir.name}: הדפדפן צריך אישור כדי לקרוא אותה.`]),
+          h("button", { class: "primary", onclick: async () => { if ((await dir.requestPermission({ mode: "read" })) === "granted") paint(); } }, ["אפשר גישה"]),
+          " ", h("button", { class: "small ghost", onclick: pick }, ["תיקייה אחרת"]));
+        return;
+      }
+      const files = [];
+      try {
+        for await (const entry of dir.values()) {
+          if (entry.kind === "file" && /\.xlsx$/i.test(entry.name)) files.push(await entry.getFile());
+        }
+      } catch (e) {
+        box.append(h("p", { class: "sim-note" }, [`לא הצלחתי לקרוא את ${dir.name}: ${e.message}`]), h("button", { class: "small", onclick: pick }, ["בחירה מחדש"]));
+        return;
+      }
+      files.sort((a, b) => b.lastModified - a.lastModified);
+      const done = imported();
+      const fresh = files.filter(f => done[f.name] !== f.lastModified);
+      box.append(h("p", { class: "sim-note", style: "margin-top:0" }, [
+        `תיקייה: ${dir.name} · `,
+        files.length ? `הקובץ האחרון: ${files[0].name} (${new Date(files[0].lastModified).toLocaleDateString("he-IL")})` : "עדיין אין בה קבצים",
+        " · ", h("button", { class: "small ghost", onclick: pick }, ["החלפה"])
+      ]));
+      if (!fresh.length) { box.append(h("p", {}, [files.length ? "✓ הכל כבר יובא." : "הקבצים יגיעו בהרצה הבאה של הסקריפט."])); return; }
+      box.append(
+        h("div", {}, fresh.map(f => h("div", { class: "ins-todo-row" }, [
+          h("span", { class: "grow" }, [f.name]),
+          h("span", { class: "ins-todo-date" }, [new Date(f.lastModified).toLocaleDateString("he-IL")])
+        ]))),
+        h("button", { class: "primary", style: "margin-top:10px", onclick: () => addFiles(fresh, true) },
+          [fresh.length === 1 ? "טען לתצוגה מקדימה" : `טען ${fresh.length} קבצים לתצוגה מקדימה`]));
+    }
+
+    async function pick() {
+      try {
+        dir = await window.showDirectoryPicker({ id: "pf-cal-imports", mode: "read" });
+        await PF.store.idbSet(KEY, dir);
+        paint();
+      } catch (e) { /* cancelled */ }
+    }
+
+    paint();
+    calFolderBox.repaint = paint;
+    return box;
+  }
+
+  function imported() {
+    try { return JSON.parse(localStorage.getItem(PF.profile.prefsPrefix + "cal_imported") || "{}"); } catch (e) { return {}; }
+  }
+  function markImported(file) {
+    const all = imported();
+    all[file.name] = file.lastModified;
+    try { localStorage.setItem(PF.profile.prefsPrefix + "cal_imported", JSON.stringify(all)); } catch (e) { /* private mode */ }
+    if (calFolderBox.repaint) calFolderBox.repaint();
   }
 
   // Known renames applied BEFORE dedupe hashing, so a re-import of the same
@@ -325,6 +414,7 @@ PF.views.import = function (root) {
       PF.cards.update(batch.cardId, { pendingAmount: batch.billTotal, pendingAsOf: PF.todayStr() });
     }
     PF.ui.toast(`יובאו ${toAdd.length} תנועות מ-${batch.fileName}`);
+    if (batch.calFile) markImported(batch.calFile);
     batches.splice(idx, 1);
     // Local re-render only (not PF.app.render()): a full remount would throw
     // away any OTHER files still queued up and awaiting review in this batch.

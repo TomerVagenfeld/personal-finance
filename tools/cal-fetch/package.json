@@ -1,0 +1,12 @@
+{
+  "name": "cal-fetch",
+  "private": true,
+  "description": "Downloads the Cal 'last 90 days' transactions export for each bank account, after you log in.",
+  "type": "module",
+  "scripts": {
+    "fetch": "node cal-fetch.mjs"
+  },
+  "dependencies": {
+    "playwright-core": "1.65.1"
+  }
+}
