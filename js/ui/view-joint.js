@@ -149,25 +149,30 @@ PF.jointUI = (function () {
         const payee = h("input", { type: "text", placeholder: "איפה / מה" });
         const cat = PF.ui.categoryPicker("expense", null);
         const hint = h("div", { class: "sim-note", style: "margin:-4px 0 10px" });
+        const own = h("input", { type: "checkbox" });
+        const ownLabel = h("label", { style: "display:flex; align-items:center; gap:6px; margin:0 0 8px; font-size:13px" },
+          [own, "רק החלק שלי (כל אחד שילם את החלק שלו) — בלי חוב"]);
         const updateHint = () => {
           const a = Number(amount.value) || 0;
           const other = J().other(who.value);
-          hint.textContent = a > 0 ? `${other.name} חייב/ת ל${PF.profile.personName(who.value)} חצי: ${money(a / 2)}` : "שולם מכסף פרטי (לא מהחשבון המשותף): השני/ה חייב/ת חצי.";
+          hint.textContent = own.checked ? "נרשם כהוצאה של הבית, בלי חוב ביניכם."
+            : a > 0 ? `${other.name} חייב/ת ל${PF.profile.personName(who.value)} חצי: ${money(a / 2)}` : "שולם מכסף פרטי (לא מהחשבון המשותף): השני/ה חייב/ת חצי.";
         };
         amount.addEventListener("input", updateHint);
         who.addEventListener("change", updateHint);
+        own.addEventListener("change", updateHint);
         payee.addEventListener("change", () => {
           const id = PF.payeeRules.lookup(payee.value) || J().suggestCategory(payee.value);
           if (id) cat.setKind("expense", id);
         });
         updateHint();
         body.append(h("div", { class: "row" }, [field("מי שילם", who), field("סכום", amount), field("תאריך", date)]),
-          h("div", { class: "row" }, [field("תיאור", payee), field("קטגוריה", cat.el)]), hint,
+          h("div", { class: "row" }, [field("תיאור", payee), field("קטגוריה", cat.el)]), ownLabel, hint,
           h("button", { class: "primary", onclick: () => {
             const a = Number(amount.value);
             if (!(a > 0)) { PF.ui.toast("יש להזין סכום חיובי"); return; }
             PF.transactions.add({ date: date.value || PF.todayStr(), amount: a, type: "expense", accountId: J().privateAccount(who.value).id,
-              categoryId: cat.getValue() || null, payee: payee.value.trim() });
+              categoryId: cat.getValue() || null, payee: payee.value.trim(), ...(own.checked ? { ownShare: true } : {}) });
             done("נרשם — " + J().debtLabel());
           } }, ["שמור קנייה"]));
       } else {
@@ -199,10 +204,16 @@ PF.jointUI = (function () {
     const p = J().contributor(t);
     if (p) out.push(badge(`💸 העברה מ${PF.profile.personName(p)}`, "background:#dff1ec; color:#1f5e55"));
     const payer = J().personOfAccount(t.accountId);
-    if (payer && (t.type === "expense" || t.type === "income")) {
-      const other = J().other(payer);
-      out.push(badge(t.type === "expense" ? `שולם מכסף פרטי של ${PF.profile.personName(payer)} · ${other.name} חייב/ת ${money(t.amount / 2)}`
-        : `זיכוי לכסף פרטי של ${PF.profile.personName(payer)}`, "background:#fdf1dc; color:#7a4b12"));
+    if (payer && t.type === "income") {
+      out.push(badge(`זיכוי לכסף פרטי של ${PF.profile.personName(payer)}`, "background:#fdf1dc; color:#7a4b12"));
+    } else if (payer && t.type === "expense") {
+      const other = J().other(payer), name = PF.profile.personName(payer), own = !!t.ownShare;
+      out.push(h("div", { style: "display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-top:2px" }, [
+        badge(own ? `שולם מכסף פרטי של ${name} · החלק של ${name}, בלי חוב` : `שולם מכסף פרטי של ${name} · ${other.name} חייב/ת ${money(t.amount / 2)}`,
+          "background:#fdf1dc; color:#7a4b12"),
+        h("button", { class: "small", title: own ? `לחלק חצי-חצי: ${other.name} חייב/ת ${money(t.amount / 2)}` : `כל אחד שילם את החלק שלו — ${other.name} לא חייב/ת כלום`,
+          onclick: () => { J().setOwnShare(t.id, !own); PF.ui.toast(own ? `${other.name} חייב/ת חצי` : "בלי חוב"); rerender(); } }, [own ? "לחלק חצי" : "בלי חוב"])
+      ]));
     }
     if (J().isDolly(t)) {
       const one = J().dollyOneTime(t);
@@ -247,7 +258,7 @@ PF.jointUI = (function () {
         [
           dbt.opening ? line(`פתיחה (${shortDate(dbt.opening.date)}): ${dbt.opening.note || ""}`, money(dbt.opening.amount)) : null,
           ...dbt.rows.slice(0, 8).map(r => line(h("span", {}, [`${shortDate(r.t.date)} ${r.t.payee || (r.t.type === "transfer" ? "החזר חוב" : "")}`, PF.ui.comment(r.t)]), (r.delta > 0 ? "+" : "−") + money(Math.abs(r.delta)))),
-          h("div", { class: "sim-note", style: "font-size:12px; margin-top:6px" }, ["קנייה משותפת מכסף פרטי: השני/ה חייב/ת חצי. קניות מהחשבון המשותף ומהכרטיסים 1338/1320 לא יוצרות חוב."])
+          h("div", { class: "sim-note", style: "font-size:12px; margin-top:6px" }, ["קנייה משותפת מכסף פרטי: השני/ה חייב/ת חצי (אלא אם סומן \"בלי חוב\" — כל אחד שילם את החלק שלו). קניות מהחשבון המשותף ומהכרטיסים 1338/1320 לא יוצרות חוב."])
         ]),
       stat(`הוצאות ב${monthLabel(cur)}`, h("span", {}, [money(spent)]), "",
         [plan ? `חודש רגיל: כ-${money(plan.routine)}` : null, privateSpent ? `מזה ${money(privateSpent)} מכסף פרטי` : null],

@@ -151,7 +151,7 @@ PF.joint = (function () {
       let delta = 0;
       if (t.type === "expense" || t.type === "income") {
         const p = personOfAccount(t.accountId);
-        if (!p) return;
+        if (!p || t.ownShare) return; // ownShare: the payer's own part — no one owes anything
         const half = t.amount / 2 * (t.type === "expense" ? 1 : -1);
         delta = p === B.id ? half : -half; // the other one owes the payer half
       } else if (t.type === "transfer") {
@@ -178,6 +178,15 @@ PF.joint = (function () {
   }
 
   function setDebtOpening(open) { settings().debtOpening = open; PF.store.touch(); }
+
+  // A purchase from private money where each of you paid your own part
+  // (e.g. ₪1,500 each in cash): it's household spending, but no debt.
+  function setOwnShare(id, on) {
+    const t = PF.store.data.transactions.find(x => x.id === id);
+    if (!t) return;
+    if (on) t.ownShare = true; else delete t.ownShare;
+    PF.store.touch();
+  }
 
   // ---- Dolly ---------------------------------------------------------------
   function dollyCategoryId() { return settings().dolly.categoryId; }
@@ -224,7 +233,7 @@ PF.joint = (function () {
     people, person, other, emptyData, migrate, settings,
     jointBank, privateAccount, personOfAccount, isPrivate,
     contributor, isContribution, contributions,
-    debt, debtLabel, setDebtOpening,
+    debt, debtLabel, setDebtOpening, setOwnShare,
     DOLLY, dollyCategoryId, isDolly, dollyOneTime, setOneTime, dollyByMonth, suggestCategory,
     excludeFromAverages
   };
