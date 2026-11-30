@@ -33,6 +33,7 @@ PF.views.insights = function (root) {
     ["plan", "תכנון מול ביצוע"],
     ["subs", "חיובים קבועים"],
     ...(PF.isJoint ? [["dolly", "🐶 דולי"]] : []),
+    ...(!PF.isJoint && PF.transport ? [["transport", "🚗 תחבורה"]] : []),
     ["coverage", "כיסוי נתונים"]
   ];
   // Joint app: the transfer plan, and whether "a normal month" still comes
@@ -292,7 +293,7 @@ PF.views.insights = function (root) {
     prefs.tab = key;
     persisted.save();
     [...tabsRoot.children].forEach((b, i) => { const on = TABS[i][0] === key; b.classList.toggle("on", on); b.setAttribute("aria-selected", on ? "true" : "false"); });
-    const panel = { month: monthPanel, flows: flowsPanel, plan: planPanel, subs: subsPanel, dolly: dollyPanel, coverage: coveragePanel }[key]();
+    const panel = { month: monthPanel, flows: flowsPanel, plan: planPanel, subs: subsPanel, dolly: dollyPanel, transport: transportPanel, coverage: coveragePanel }[key]();
     panelRoot.innerHTML = "";
     panelRoot.appendChild(panel.el);
     if (panel.after) requestAnimationFrame(panel.after);
@@ -483,6 +484,108 @@ PF.views.insights = function (root) {
       howto(["קנייה נכנסת לדולי לפי הקטגוריה. חד-פעמי או שוטף: לפי שם החנות (גור לי = חד-פעמי), ואפשר להחליף בלחיצה. האוכל בתחזית נלמד מהקניות אחרי חודשיים; עד אז לפי ההערכה בהגדרות."])
     ]);
     return { el };
+  }
+
+  // ---- tab: transport (personal app) ---------------------------------------------------------------
+  // Fuel, public transport, parking, tolls, rides and the car; how often you
+  // fill up, and whether paying cash (a set amount) costs less per day than
+  // a full tank on the card.
+  function transportPanel() {
+    const T = PF.transport.analyze();
+    const d = S.shortDate;
+    const days = n => (n == null ? "—" : `${Math.round(n * 10) / 10} ימים`);
+    const METHOD = { cash: "מזומן", card: "כרטיס", mixed: "כרטיס + מזומן" };
+    const { overall: o, last, compare: cmp, avgMonth: avg } = T;
+    if (!T.rows.length) {
+      return { el: h("div", { class: "card" }, [h("h3", {}, ["🚗 תחבורה"]), h("p", { class: "empty-state" }, ["אין עדיין הוצאות תחבורה."])]) };
+    }
+    const everyday = avg.total != null ? avg.total - (avg.car || 0) : null;
+    const late = last && o.maxGap && T.sinceLast > o.maxGap;
+
+    // Card vs cash.
+    let compareEl = null;
+    if (cmp) {
+      const side = (title, x) => h("div", { class: "ins-pva-cell" }, [
+        h("span", { class: "fc-stat-label" }, [title]),
+        h("span", {}, [h("b", { class: "fc-num" }, [x.count === 1 ? "מילוי אחד" : `${x.count} מילויים`]), x.avgAmount ? [" · ממוצע ", num(money(x.avgAmount))] : ""].flat()),
+        h("span", { class: "fc-item-note" }, [x.medianGap != null ? `בערך כל ${days(x.medianGap)}` : "עוד אין מרווח בין מילויים"]),
+        h("span", { class: "fc-item-note" }, [x.perDay != null ? `${money(x.perDay)} דלק ליום` : "עלות ליום: עוד אין מספיק נתונים"])
+      ]);
+      const diff = cmp.before.perDay != null && cmp.after.perDay != null ? cmp.after.perDay - cmp.before.perDay : null;
+      const verdict = diff == null || !cmp.enough
+        ? `צריך עוד ${Math.max(1, 3 - cmp.after.count)} מילויים במזומן כדי להשוות באמת. ההשוואה ההוגנת היא כמה דלק עולה ליום (הסכום חלקי הימים עד המילוי הבא) — במזומן ממלאים פחות בכל פעם, אז גם ממלאים יותר פעמים.`
+        : diff < 0
+          ? `במזומן יוצא ${money(-diff)} פחות ליום — בערך ${money(-diff * 30)} בחודש.`
+          : `במזומן יוצא ${money(diff)} יותר ליום (בערך ${money(diff * 30)} בחודש) — אולי נסעת יותר, או שההנחה במזומן קטנה מהצפוי.`;
+      compareEl = h("div", { style: "margin-top:16px" }, [
+        h("h4", { style: "margin:0 0 8px" }, [`כרטיס מול מזומן (מזומן מאז ${d(cmp.since)})`]),
+        h("div", { class: "ins-pva-row", style: "grid-template-columns:1fr 1fr" }, [side("בכרטיס, לפני", cmp.before), side("במזומן, מאז", cmp.after)]),
+        h("p", { class: "sim-note", style: "font-size:12.5px; margin:6px 0 0" }, [verdict])
+      ]);
+    }
+
+    const shown = T.groups.filter(g => T.byMonth.some(m => m[g.key]));
+    const el = h("div", { class: "card" }, [
+      h("div", { class: "fc-panel-head" }, [h("h3", {}, ["🚗 תחבורה"]),
+        everyday != null ? h("span", { class: "fc-group-total" }, [`${money(everyday)} בחודש רגיל, בלי טיפולים ורישוי`]) : null]),
+      h("div", { class: "fc-stats", style: "margin-bottom:14px" }, [
+        stat("כל כמה זמן ממלאים דלק", o.medianGap != null ? `כל ~${days(o.medianGap)}` : "—", "",
+          [`${o.count} מילויים מאז ${d(T.fills[0].date)}`, o.minGap != null ? `בין ${o.minGap} ל-${o.maxGap} ימים` : null], null),
+        stat("המילוי הבא", T.nextExpected ? `בערך ${d(T.nextExpected)}` : "—", late ? "neg" : "",
+          last ? [`האחרון לפני ${T.sinceLast} ימים: ${money(last.amount)} ב${METHOD[last.method]}`, late ? "עבר יותר זמן מהרגיל" : null] : [], null),
+        // Per day × 30: a monthly sum depends on which day each fill-up fell.
+        stat("דלק בחודש", o.perDay != null ? `~${money(o.perDay * 30)}` : avg.fuel != null ? money(avg.fuel) : "—", "",
+          [o.perDay != null ? `${money(o.perDay)} ליום` : null, o.avgAmount ? `ממוצע ${money(o.avgAmount)} למילוי` : null], null),
+        stat("רכב: טיפולים ורישוי", avg.car != null ? money(avg.car) : "—", "",
+          ["ממוצע לחודש — בפועל לא כל חודש"],
+          T.rows.filter(x => x.group === "car").map(({ t }) => line(`${d(t.date)} ${t.payee}`, money(t.amount))))
+      ]),
+      h("div", { class: "chart-wrap fc-chart", style: "height:220px" }, [h("canvas", { id: "ins-fuel-chart" })]),
+      compareEl,
+      h("details", { class: "fc-details", style: "margin-top:14px" }, [
+        h("summary", {}, ["כל המילויים"]),
+        ...T.fills.slice().reverse().map(f => h("div", { class: "ins-todo-row" }, [
+          h("span", { class: "ins-todo-date" }, [d(f.date)]),
+          h("span", { class: "grow" }, [f.rows.map(t => t.payee).join(" + "), h("span", { class: "ins-chip" + (f.method === "cash" ? " good" : "") }, [METHOD[f.method]])]),
+          h("span", { class: "fc-item-note" }, [f.gap != null ? `${f.gap} ימים מהקודם` : "הראשון"]),
+          h("b", { class: "fc-num" }, [money(f.amount)])
+        ]))
+      ]),
+      h("h4", { style: "margin:16px 0 8px" }, ["לפי חודש"]),
+      h("div", { class: "table-scroll ins-scroll" }, [h("table", { class: "ins-table" }, [
+        h("thead", {}, [h("tr", {}, ["", ...T.byMonth.map(m => monthShort(m.month) + (m.partial ? " *" : ""))].map(t => h("th", {}, [t])))]),
+        h("tbody", {}, [
+          ...shown.map(g => h("tr", {}, [
+            h("td", {}, [h("i", { class: "ins-dot", style: `background:${g.color}` }), `${g.icon} ${g.name}`]),
+            ...T.byMonth.map(m => h("td", { class: "amount" }, [m[g.key] ? money(m[g.key]) : "—"]))
+          ])),
+          h("tr", { class: "ins-row-strong" }, [h("td", {}, ["סה\"כ"]), ...T.byMonth.map(m => h("td", { class: "amount" }, [num(money(m.total))]))])
+        ])
+      ])]),
+      howto([
+        `המילויים: קניות בתחנות דלק (פז, Yellow, אלון, סונול, דלק...) מקטגוריית "תחבורה ואנרגיה", מ-${money(PF.transport.FILL_MIN)} ומעלה — מתחת לזה זו כנראה החנות בתחנה. שני חיובים באותו יום = מילוי אחד. `,
+        "כשמשלמים במזומן: לרשום הוצאה מ\"מזומן\" בקטגוריית \"תחבורה ואנרגיה\" עם \"דלק\" בתיאור. ",
+        "\"המילוי הבא\" = המילוי האחרון + המרווח החציוני. \"דלק ליום\" = כל מה שמילאת חלקי הימים שזה הספיק (בלי המילוי האחרון, שעדיין במיכל). ",
+        "חודש רגיל = ממוצע החודשים המלאים; החודש הראשון בנתונים לא נספר אם התחיל באמצעו. * = החודש עדיין לא נגמר."
+      ])
+    ].filter(Boolean));
+    const after = () => PF.dashboard.renderOrUpdate("ins-fuel-chart", {
+      type: "bar",
+      data: {
+        labels: T.fills.map(f => d(f.date)),
+        datasets: [{ label: "מילוי", data: T.fills.map(f => f.amount), borderRadius: 4,
+          backgroundColor: T.fills.map(f => (f.method === "card" ? "#f97316" : "#16a34a")) }]
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false,
+        scales: { x: { grid: { display: false } }, y: { ticks: { callback: tick } } },
+        plugins: {
+          legend: { display: false },
+          tooltip: { callbacks: { label: c => { const f = T.fills[c.dataIndex]; return `${money(f.amount)} · ${METHOD[f.method]}${f.gap != null ? ` · ${f.gap} ימים מהקודם` : ""}`; } } }
+        }
+      }
+    });
+    return { el, after };
   }
 
   // ---- tab: data coverage --------------------------------------------------------------------------
