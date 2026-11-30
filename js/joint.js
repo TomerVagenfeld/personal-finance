@@ -80,6 +80,15 @@ PF.joint = (function () {
     if (j.cushionMonths == null) j.cushionMonths = 1;
     if (j.spreadMonths == null) j.spreadMonths = 3;
     j.contributionCats = j.contributionCats || {};
+    // Each person's "private money" account (shared purchases paid personally,
+    // debt payments between you). A file made outside emptyData may lack them.
+    const bank = data.accounts.find(a => a.type === "bank");
+    people().forEach(p => {
+      if (!data.accounts.some(a => a.type === "private" && a.person === p.id)) {
+        data.accounts.push({ id: PF.uid(), name: `כסף פרטי - ${p.name}`, type: "private", person: p.id, openingBalance: 0,
+          openingDate: (bank && bank.openingDate) || PF.todayStr() });
+      }
+    });
     j.baseline = j.baseline || { bills: [], variable: null, untilDays: 60 };
     j.baseline.bills = j.baseline.bills || [];
     if (j.baseline.untilDays == null) j.baseline.untilDays = 60;
