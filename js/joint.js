@@ -80,6 +80,9 @@ PF.joint = (function () {
     if (j.cushionMonths == null) j.cushionMonths = 1;
     if (j.spreadMonths == null) j.spreadMonths = 3;
     j.contributionCats = j.contributionCats || {};
+    // What a transfer into the joint account says about who sent it (bank
+    // statement descriptions): Tomer's comes from Otzar HaHayal, Inbar's from Hapoalim.
+    j.contributorPatterns = j.contributorPatterns || { tomer: ["אוצר החי"], inbar: ["בנק הפועלים"] };
     // Each person's "private money" account (shared purchases paid personally,
     // debt payments between you). A file made outside emptyData may lack them.
     const bank = data.accounts.find(a => a.type === "bank");
@@ -205,8 +208,13 @@ PF.joint = (function () {
   }
   // Category for a payee nothing else knows (import, manual entry): Dolly's
   // for pet shops, training and the vet.
-  function suggestCategory(payee) {
+  function suggestCategory(payee, type) {
     const p = (payee || "").toLowerCase();
+    if (type === "income") { // a transfer in: whose contribution?
+      const pats = settings().contributorPatterns || {}, cats = settings().contributionCats || {};
+      const who = Object.keys(pats).find(id => cats[id] && (pats[id] || []).some(x => x && p.includes(x.toLowerCase())));
+      return who ? cats[who] : null;
+    }
     return p && settings().dolly.payeePatterns.some(x => x && p.includes(x.toLowerCase())) ? dollyCategoryId() : null;
   }
 

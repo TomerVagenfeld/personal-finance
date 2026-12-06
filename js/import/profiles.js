@@ -352,7 +352,72 @@ PF.importProfiles = (function () {
     }
   };
 
-  const all = [calCard, calAllCards, calCardAccount, isracardCard, bankLedger];
+  // Mizrahi-Tefahot "יתרה ותנועות בחשבון" (AccountActivity.xls — really an HTML
+  // table named .xls). Columns: תאריך | תאריך ערך | סוג תנועה | זכות | חובה |
+  // יתרה בש"ח | אסמכתא, after a title and a "balance as of" block. Dates are
+  // DD/MM/YY. The type column ends in "(י)" (direct channel) — dropped, so a
+  // row typed by hand from the site matches its import.
+  const MIZRAHI_HEADER = ["סוג תנועה", "זכות", "חובה"];
+  const FEE_PATTERNS = [/^עמל[הת]/];
+  const num = v => {
+    if (typeof v === "number") return v;
+    const n = Number(String(v == null ? "" : v).replace(/[,\s]/g, ""));
+    return isFinite(n) ? n : 0;
+  };
+  const mizrahiAccount = {
+    id: "mizrahi_account",
+    label: "בנק מזרחי טפחות (יתרה ותנועות בחשבון)",
+    detect(wb) {
+      return wb.SheetNames.some(name => P.findHeaderRow(P.sheetRows(wb, name), MIZRAHI_HEADER) >= 0);
+    },
+    parse(wb) {
+      const out = [];
+      for (const name of wb.SheetNames) {
+        const rows = P.sheetRows(wb, name);
+        const headerIdx = P.findHeaderRow(rows, MIZRAHI_HEADER);
+        if (headerIdx < 0) continue;
+        const header = rows[headerIdx];
+        const dateCol = P.colIndex(header, "תאריך"); // the first one: the posting date ("תאריך ערך" comes after and is usually blank)
+        const descCol = P.colIndex(header, "סוג תנועה");
+        const creditCol = P.colIndex(header, "זכות");
+        const debitCol = P.colIndex(header, "חובה");
+        const refCol = P.colIndex(header, "אסמכתא");
+        for (let i = headerIdx + 1; i < rows.length; i++) {
+          const row = rows[i];
+          const date = P.parseIsraeliDate(row[dateCol]);
+          if (!date) continue;
+          const credit = num(row[creditCol]), debit = num(row[debitCol]);
+          if (!credit && !debit) continue;
+          const desc = String(row[descCol] == null ? "" : row[descCol]).replace(/\s*\(י\)\s*$/, "").trim();
+          const card = CARD_SETTLEMENT_PATTERNS.some(re => re.test(desc));
+          const loan = !card && LOAN_PAYMENT_PATTERNS.some(re => re.test(desc));
+          out.push({
+            date,
+            amount: Math.abs(credit || debit),
+            type: credit ? "income" : "expense",
+            payee: desc,
+            categoryNameSuggestion: loan ? "הלוואה" : (!credit && FEE_PATTERNS.some(re => re.test(desc))) ? "פיננסים" : null,
+            notes: refCol >= 0 && row[refCol] != null && String(row[refCol]).trim() ? `אסמכתא ${String(row[refCol]).trim()}` : "",
+            suggestTransfer: card,
+            suggestLoanPayment: loan
+          });
+        }
+      }
+      return out;
+    },
+    // The balance the bank shows at the top ("יתרה בחשבון: 12,752.72 לתאריך - ..."),
+    // to compare with the app's.
+    statementBalance(wb) {
+      for (const name of wb.SheetNames) {
+        for (const row of P.sheetRows(wb, name).slice(0, 8)) {
+          if (String(row[0] == null ? "" : row[0]).includes("יתרה בחשבון")) return { amount: num(row[1]), asOf: row[3] != null ? String(row[3]).trim() : "" };
+        }
+      }
+      return null;
+    }
+  };
+
+  const all = [calCard, calAllCards, calCardAccount, isracardCard, mizrahiAccount, bankLedger];
 
   function detectProfile(wb) {
     return all.find(p => p.detect(wb)) || null;

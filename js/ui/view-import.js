@@ -47,7 +47,8 @@ PF.views.import = function (root) {
         batches.push({
           fileName: file.name, profileLabel: profile.label, profileId: profile.id, accountId: guessAccount, rows,
           cardId: profile.cardInfo ? cardForStatement(profile.cardInfo(wb)) : null,
-          billTotal: profile.billTotal ? profile.billTotal(wb) : null
+          billTotal: profile.billTotal ? profile.billTotal(wb) : null,
+          statementBalance: profile.statementBalance ? profile.statementBalance(wb) : null
         });
       } catch (e) {
         PF.ui.toast(`שגיאה בקריאת ${file.name}: ${e.message}`);
@@ -309,7 +310,7 @@ PF.views.import = function (root) {
     }
     const learned = PF.payeeRules.lookup(row.payee);
     if (learned) return learned;
-    if (PF.isJoint) return PF.joint.suggestCategory(row.payee); // e.g. pet shops -> Dolly
+    if (PF.isJoint) return PF.joint.suggestCategory(row.payee, row.type); // pet shops -> Dolly; a transfer in -> its sender's contribution
     return null;
   }
 
@@ -342,7 +343,8 @@ PF.views.import = function (root) {
   function batchCard(batch, idx) {
     const isSingleCardFile = SINGLE_CARD_PROFILE_IDS.includes(batch.profileId);
     const header = h("div", { class: "row", style: "justify-content:space-between; align-items:center" }, [
-      h("div", {}, [h("strong", {}, [batch.fileName]), h("div", { class: "pill" }, [batch.profileLabel])]),
+      h("div", {}, [h("strong", {}, [batch.fileName]), h("div", { class: "pill" }, [batch.profileLabel]),
+        batch.statementBalance ? h("div", { class: "sim-note" }, [`היתרה בבנק${batch.statementBalance.asOf ? " ב-" + batch.statementBalance.asOf : ""}: ${money(batch.statementBalance.amount)} — מתוך הקובץ, לא מחושבת מהשורות`]) : null]),
       !batch.unrecognized ? h("div", { class: "row", style: "flex:0 0 auto; gap:10px" }, [
         h("div", { class: "field", style: "max-width:260px; margin:0" }, [
           h("label", {}, ["חשבון יעד"]),

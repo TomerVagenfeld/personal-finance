@@ -7,7 +7,12 @@ PF.importParse = (function () {
     // conversion can land a hair before midnight (float precision in the
     // stored serial) and roll the calendar day back by one. Decoding the
     // raw numeric serial via XLSX.SSF.parse_date_code (below) avoids that.
-    return XLSX.read(buf, { type: "array" });
+    // An HTML table saved as .xls (the Mizrahi bank's export): keep the cell
+    // text as is. Otherwise SheetJS turns "01/12/26" into 12 January (m/d/y),
+    // while the bank writes day first. Amounts stay text; profiles parse them.
+    const head = new TextDecoder("utf-8").decode(new Uint8Array(buf, 0, Math.min(buf.byteLength, 400))).toLowerCase();
+    const isHtml = head.includes("<html") || head.includes("<table");
+    return XLSX.read(buf, isHtml ? { type: "array", raw: true } : { type: "array" });
   }
 
   function sheetRows(workbook, sheetName) {
