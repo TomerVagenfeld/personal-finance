@@ -623,7 +623,7 @@ PF.views.simulate = function (root) {
     dailyTrace.forEach(p => {
       if (!p.label) return;
       if (!events.has(p.date)) events.set(p.date, []);
-      events.get(p.date).push(`${p.type === "expense" ? "−" : p.type === "income" ? "+" : "⇄"}${money(p.amount)} ${p.label}`);
+      events.get(p.date).push({ type: p.type, amount: p.amount, label: p.label });
     });
     const activeColor = active ? SCENARIO_COLORS[S.scenarios().indexOf(active) % SCENARIO_COLORS.length] : "#662249";
     const datasets = [
@@ -647,19 +647,73 @@ PF.views.simulate = function (root) {
         scales: { x: { grid: { display: false }, ticks: { maxTicksLimit: 8 } }, y: { ticks: { maxTicksLimit: 6 } } },
         plugins: {
           legend: { display: datasets.length > 3, labels: { filter: item => !item.text.startsWith("_") && item.text !== "טווח סביר" } },
-          tooltip: {
-            filter: item => !item.dataset.label.startsWith("_"),
-            callbacks: {
-              label: t => {
-                if (t.dataset.label === "טווח סביר") return `טווח סביר: ${money(datasets[0].data[t.dataIndex])} – ${money(t.parsed.y)}`;
-                const lines = [`${t.dataset.label}: ${money(t.parsed.y)}`];
-                return t.dataset.main ? lines.concat(events.get(allDates[t.dataIndex]) || []) : lines;
-              }
-            }
-          }
+          // Drawn in HTML (below): the canvas tooltip can't align Hebrew with amounts.
+          tooltip: { enabled: false, external: ({ chart, tooltip }) => balanceTooltip(chart, tooltip, datasets, allDates, events) }
         }
       }
     });
+  }
+
+  // The balance chart's tooltip: the date, the expected total, the other
+  // lines, then that day's movements — name on the right, amount in its own
+  // column on the left, extra detail small under the name.
+  function balanceTooltip(chart, tooltip, datasets, allDates, events) {
+    const wrap = chart.canvas.parentNode;
+    let tip = wrap.querySelector(".sim-tip");
+    if (!tip) { tip = h("div", { class: "sim-tip", dir: "rtl" }); wrap.appendChild(tip); }
+    const point = tooltip.dataPoints && tooltip.dataPoints[0];
+    if (!tooltip.opacity || !point) { tip.style.opacity = "0"; return; }
+    const i = point.dataIndex;
+    const amount = (n, cls) => h("bdi", { dir: "ltr", class: "sim-tip-amount " + (cls || "") }, [n]);
+    const main = datasets.find(d => d.main);
+    const [lo, hi, value] = [datasets[0].data[i], datasets[1].data[i], main.data[i]];
+    const [y, m, d] = allDates[i].split("-").map(Number);
+
+    tip.innerHTML = "";
+    tip.append(
+      h("div", { class: "sim-tip-date" }, [new Date(y, m - 1, d).toLocaleDateString("he-IL", { weekday: "long", day: "numeric", month: "long" })]),
+      h("div", { class: "sim-tip-total" }, [h("span", {}, [main.label === "צפי" ? "צפי בסוף היום" : main.label]), amount(money(value), value < 0 ? "neg" : "")])
+    );
+    if (Math.abs(hi - lo) >= 1) tip.append(h("div", { class: "sim-tip-range" }, [h("span", {}, ["טווח סביר"]), amount(`${money(lo)} – ${money(hi)}`)]));
+    datasets.forEach((ds, n) => {
+      if (n < 2 || ds.main || ds.label.startsWith("_")) return;
+      tip.append(h("div", { class: "sim-tip-range" }, [
+        h("span", {}, [h("i", { class: "sim-tip-dot", style: `background:${ds.borderColor}` }), ds.label]), amount(money(ds.data[i]))]));
+    });
+    // Money in first, then the biggest charges. A crowded day (card bills on
+    // the 10th) shows six lines and sums the rest, so it stays on screen.
+    const all = (events.get(allDates[i]) || []).slice()
+      .sort((a, b) => (a.type === "expense") - (b.type === "expense") || b.amount - a.amount);
+    const list = all.length > 7 ? all.slice(0, 6) : all;
+    const rest = all.slice(list.length);
+    if (list.length) {
+      const rows = list.map(e => {
+        // "name (detail)" / "name — detail" -> two lines; "הלוואה: הלוואה - x" says it once.
+        const label = e.label.replace(/^הלוואה: (?=הלוואה)/, "");
+        const parts = label.match(/^(.*?)\s*(?:\((.*)\)|— (.*))$/);
+        const sign = e.type === "expense" ? "−" : e.type === "income" ? "+" : "⇄ ";
+        return h("div", { class: "sim-tip-row" }, [
+          h("div", {}, [parts ? parts[1] : label, parts ? h("div", { class: "sim-tip-sub" }, [parts[2] || parts[3]]) : null]),
+          amount(sign + money(e.amount), e.type === "income" ? "pos" : e.type === "expense" ? "neg" : "")
+        ]);
+      });
+      if (rest.length) {
+        const sum = rest.reduce((s, e) => s + (e.type === "income" ? e.amount : e.type === "expense" ? -e.amount : 0), 0);
+        rows.push(h("div", { class: "sim-tip-row sim-tip-rest" }, [h("div", {}, [`ועוד ${rest.length} חיובים קטנים יותר`]),
+          amount((sum < 0 ? "−" : "+") + money(Math.abs(sum)), sum < 0 ? "neg" : "pos")]));
+      }
+      tip.append(h("div", { class: "sim-tip-rows" }, rows));
+    }
+
+    // Beside the hovered day, on whichever side has room, kept inside the chart's width.
+    const gap = 14, w = tip.offsetWidth, hgt = tip.offsetHeight, x = chart.canvas.offsetLeft + tooltip.caretX;
+    let left = x + gap;
+    if (left + w > wrap.clientWidth) left = x - gap - w;
+    left = Math.max(0, Math.min(left, wrap.clientWidth - w));
+    const top = Math.max(0, Math.min(tooltip.caretY - hgt / 2, wrap.clientHeight - hgt));
+    tip.style.left = left + "px";
+    tip.style.top = top + "px";
+    tip.style.opacity = "1";
   }
 
   // ---- helpers ---------------------------------------------------------------------------
