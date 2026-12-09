@@ -183,7 +183,10 @@ PF.insights = (function () {
         }
       });
       Object.keys(f).forEach(k => { if (k !== "month") f[k] = round2(f[k]); });
-      f.out = round2(f.fixed + f.everyday + f.big + f.installments + f.household + f.toShared + f.toOthers);
+      // Transfers to other people (a debt repaid, a loan, a gift) aren't
+      // spending, and the forecast leaves them out too: shown on their own
+      // (toOthers), not in "out" or "net".
+      f.out = round2(f.fixed + f.everyday + f.big + f.installments + f.household + f.toShared);
       f.net = round2(f.income - f.out);
       f.partial = month === S.currentMonth();
       f.coverageWarning = cov.rows.filter(r => r.cells[i].missing).map(r => r.name);

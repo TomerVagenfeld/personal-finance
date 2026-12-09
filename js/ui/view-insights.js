@@ -256,8 +256,10 @@ PF.views.insights = function (root) {
     const cards = [];
     if (lastFull) {
       cards.push(stat(`נשאר ב${S.monthLabel(lastFull.month)}`, signed(lastFull.net), lastFull.net < 0 ? "neg" : "pos",
-        [h("span", {}, ["נכנס ", num(money(lastFull.income)), " · יצא ", num(money(lastFull.out))])],
-        PARTS.filter(([k]) => lastFull[k]).map(([k, label]) => line(label, money(lastFull[k])))));
+        [h("span", {}, ["נכנס ", num(money(lastFull.income)), " · יצא ", num(money(lastFull.out))]),
+          lastFull.toOthers ? h("span", {}, [`בנוסף ${money(lastFull.toOthers)} שהועברו לאנשים (לא נספר)`]) : null],
+        PARTS.filter(([k]) => lastFull[k]).map(([k, label]) => line(label, money(lastFull[k]))
+        )));
     }
     if (lastPva) {
       const d = lastPva.actualExpense - lastPva.planExpense;
