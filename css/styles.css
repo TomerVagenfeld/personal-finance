@@ -432,6 +432,12 @@ label.fc-inline { display: inline-flex; align-items: center; gap: 6px; margin: 0
 .fc-group-total { margin-inline-start: auto; color: var(--c-navy); font-weight: 700; font-size: 14px; font-variant-numeric: tabular-nums; }
 .fc-group-hint { padding: 0 16px 8px; font-size: 12px; color: var(--muted); }
 .fc-item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto; gap: 12px; align-items: center; padding: 10px 16px; border-top: 1px solid var(--border); }
+.fc-bundle-total { font-weight: 700; font-size: 14px; font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate; width: 120px; text-align: left; padding: 0 10px; }
+.fc-item-note.fc-wrap { white-space: normal; }
+.fc-parts { grid-column: 1 / -1; background: #fcf8f7; border-radius: var(--radius-sm); }
+.fc-parts[hidden] { display: none; }
+.fc-offlist > summary { padding: 10px 16px; border-top: 1px solid var(--border); font-size: 12px; color: var(--muted); cursor: pointer; }
+.fc-item.off .fc-bundle-total,
 .fc-item.off .fc-item-label, .fc-item.off .fc-when, .fc-item.off .fc-amount { opacity: 0.45; }
 .fc-item-name { font-weight: 600; font-size: 14px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fc-item-note { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 1px; }

@@ -191,7 +191,7 @@ PF.jointPlan = (function () {
         if (!r.amount) return;
         const lastRun = i === runs.length - 1;
         rows.push(c.finish({
-          key: `inc|joint|${person.id}|${r.start}`, kind: "income", type: "income", included: true, recurring: true,
+          key: `inc|joint|${person.id}|${r.start}`, series: "joint|" + person.id, kind: "income", type: "income", included: true, recurring: true,
           label: `העברה מ${person.name}`, amount: r.amount, day: p.day, month: r.start,
           durationMonths: lastRun ? undefined : r.len, accountId: c.bank.id, categoryId: j.contributionCats[person.id] || null,
           note: "הסכום המומלץ, לפי ההוצאות הצפויות וכרית של " + (j.cushionMonths || 0) + " חודשי הוצאות"

@@ -330,15 +330,22 @@ PF.views.simulate = function (root) {
         if (!rows.length) return null;
         const totalEl = h("span", { class: "fc-group-total" });
         totals.push({ kind, rows, el: totalEl });
+        // One line per thing: a category paid both by card and in cash, or
+        // the joint transfer's steps, open into their parts.
+        const lines = bundle(rows);
+        const lineEl = l => (l.rows.length > 1 ? bundleEl(l) : itemEl(l.rows[0]));
+        const isOff = l => l.rows.every(r => !r.included);
+        const on = lines.filter(l => !isOff(l)), off = lines.filter(isOff);
         const group = h("details", { class: "fc-group", open: prefs.openGroups.includes(kind) }, [
           h("summary", {}, [
             h("span", { class: "fc-chev" }, ["‹"]),
             h("span", { class: "fc-group-title" }, [title]),
-            h("span", { class: "fc-count" }, [String(rows.length)]),
+            h("span", { class: "fc-count" }, [String(on.length)]),
             totalEl
           ]),
           h("div", { class: "fc-group-hint" }, [hint]),
-          ...rows.map(itemEl)
+          ...on.map(lineEl),
+          off.length ? h("details", { class: "fc-offlist" }, [h("summary", {}, [`לא נכלל בתחזית (${off.length})`]), ...off.map(lineEl)]) : null
         ]);
         group.addEventListener("toggle", () => {
           prefs.openGroups = prefs.openGroups.filter(k => k !== kind).concat(group.open ? [kind] : []);
@@ -349,11 +356,66 @@ PF.views.simulate = function (root) {
     ]);
     function refresh() {
       totals.forEach(({ kind, rows, el: t }) => {
-        const sum = rows.filter(r => r.included && (kind === "cardbill" || r.recurring !== false)).reduce((s, r) => s + (r.amount || 0), 0);
+        // "A month" is next month: a later step of the joint transfer isn't
+        // paid on top of the earlier one.
+        const next = S.addMonths(S.currentMonth(), 1);
+        const sum = rows.filter(r => r.included && (kind === "cardbill" || (r.recurring !== false && S.itemAppliesInMonth(r, next))))
+          .reduce((s, r) => s + (r.amount || 0), 0);
         t.textContent = kind === "cardbill" ? money(sum) : `${money(sum)} לחודש`;
       });
     }
     return { el, refresh };
+  }
+
+  // Rows that belong on one line: a category's sources, a series' steps.
+  function bundle(rows) {
+    const map = new Map();
+    rows.forEach(r => {
+      const key = r.series || (r.kind === "expense" && /^var\|/.test(r.key) ? "cat|" + (r.categoryId || "") : r.key);
+      if (!map.has(key)) map.set(key, { key, rows: [] });
+      map.get(key).rows.push(r);
+    });
+    return [...map.values()];
+  }
+
+  function bundleEl(line) {
+    const rows = line.rows;
+    const series = !!rows[0].series;
+    const month = m => S.monthLabel(m).replace(/\s*\d{4}$/, "");
+    const source = r => (/^var\|acc\|/.test(r.key) ? (PF.store.data.accounts.find(a => a.id === r.accountId) || { name: "" }).name.split(" - ")[0] : "כרטיס");
+    const when = r => (r.recurring === false ? `${month(r.month)} (החלק שנשאר)`
+      : !r.durationMonths ? `מ${month(r.month)} ואילך`
+      : r.durationMonths === 1 ? month(r.month)
+      : `${month(r.month)}–${month(S.addMonths(r.month, r.durationMonths - 1))}`);
+    const noteEl = h("div", { class: "fc-item-note fc-wrap" });
+    const totalEl = h("span", { class: "fc-bundle-total" });
+    const paint = () => {
+      const live = rows.filter(r => r.included);
+      const shown = series ? live[0] || rows[0] : null;
+      totalEl.textContent = money(series ? shown.amount : live.reduce((s, r) => s + r.amount, 0));
+      noteEl.textContent = rows.map(r => `${series ? when(r) : source(r)} ${money(r.amount)}${r.included ? "" : " (כבוי)"}`).join(" · ");
+    };
+    const parts = h("div", { class: "fc-parts", hidden: true }, rows.map(r =>
+      itemEl(null, { item: r, noSwitch: series, label: series ? when(r) : source(r), onChange: () => { paint(); row.classList.toggle("off", !rows.some(x => x.included)); } })));
+    const btn = h("button", { class: "fc-more-btn", title: "פירוט ועריכה", "aria-expanded": "false", onclick: () => {
+      parts.hidden = !parts.hidden;
+      btn.setAttribute("aria-expanded", parts.hidden ? "false" : "true");
+    } }, ["⋯"]);
+    const sw = switchEl(rows.some(r => r.included), v => {
+      if (series) S.setSeriesIncluded(rows, v); else rows.forEach(r => S.setField(r, "included", v));
+      PF.app.render();
+    });
+    const row = h("div", { class: "fc-item fc-bundle" + (rows.some(r => r.included) ? "" : " off") });
+    row.append(
+      sw,
+      h("div", { class: "fc-item-label" }, [h("div", { class: "fc-item-name" }, [rows[0].label]), noteEl]),
+      h("span", { class: "fc-when" }, [rows[0].series === "joint" ? "לפי התחזית בחשבון המשותף" : ""]),
+      totalEl,
+      btn,
+      parts
+    );
+    paint();
+    return row;
   }
 
   function switchEl(checked, onChange) {
@@ -362,7 +424,10 @@ PF.views.simulate = function (root) {
     return h("label", { class: "fc-switch", title: "לכלול בתחזית" }, [input, h("span", {})]);
   }
 
-  function itemEl(it) {
+  // `part` = one row inside a bundle: edits go to the real item, under a
+  // short label.
+  function itemEl(item, part) {
+    const it = part ? part.item : item;
     const row = h("div", { class: "fc-item" + (it.included ? "" : " off") });
     const amountInput = h("input", { type: "number", step: "0.01", value: it.amount, class: "fc-amount", "aria-label": "סכום" });
     amountInput.addEventListener("input", () => { S.setField(it, "amount", Number(amountInput.value) || 0); changed(); });
@@ -398,13 +463,13 @@ PF.views.simulate = function (root) {
       if (it.durationMonths) parts.push(`עוד ${it.durationMonths} ח׳`);
       whenText.textContent = parts.join(" · ");
     }
-    function changed() { paint(); renderResults(); }
+    function changed() { paint(); renderResults(); if (part) part.onChange(); }
     paint();
 
     row.append(
-      sw,
+      part && part.noSwitch ? h("span", {}) : sw,
       h("div", { class: "fc-item-label" }, [
-        h("div", { class: "fc-item-name" }, [it.label, editedBtn]),
+        h("div", { class: "fc-item-name" }, [part ? part.label : it.label, editedBtn]),
         it.note ? h("div", { class: "fc-item-note", title: it.note }, [it.note]) : null
       ]),
       whenText,
