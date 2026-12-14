@@ -170,6 +170,8 @@ PF.views.transactions = function (root) {
         catCell.textContent = (cat ? cat.name : "התאמת יתרה") + " · " + (acc ? acc.name : "");
       }
     }
+    const student = PF.tutoring && PF.tutoring.isLesson(t) ? PF.tutoring.studentOf(t) : null;
+    if (student) catCell.appendChild(h("div", { class: "badge transfer", style: "width:fit-content; margin-top:2px" }, [`🎓 ${student.name}`]));
     const matches = suspectIndex && suspectIndex[t.id];
     if (matches && matches.length) {
       // Fuzzy match, not certain — e.g. the same purchase entered by hand and
@@ -253,6 +255,12 @@ PF.views.transactions = function (root) {
     const accountWrap = h("div", { class: "field" }, [h("label", {}, ["חשבון"]), accountSelect]);
     const categoryWrap = h("div", { class: "field" }, [h("label", {}, ["קטגוריה"]), categoryPicker.el]);
     const cardWrap = PF.cards.all().length ? h("div", { class: "field" }, [h("label", {}, ["כרטיס"]), cardSelect]) : null;
+    // Which student paid, for tutoring income (personal app).
+    const picker = PF.tutoring ? PF.ui.studentPicker(null) : null;
+    const studentWrap = picker ? h("div", { class: "field", style: "display:none" }, [h("label", {}, ["תלמיד/ה"]), picker.el]) : null;
+    const isTutoring = () => !!picker && typeSelect.value === "income" && !!categoryPicker.getValue() && categoryPicker.getValue() === PF.tutoring.categoryId();
+    const showStudent = () => { if (studentWrap) studentWrap.style.display = isTutoring() ? "" : "none"; };
+    categoryWrap.addEventListener("change", showStudent);
     const fromWrap = h("div", { class: "field", style: "display:none" }, [h("label", {}, ["מחשבון"]), fromSelect]);
     const toWrap = h("div", { class: "field", style: "display:none" }, [h("label", {}, ["לחשבון"]), toSelect]);
 
@@ -271,11 +279,13 @@ PF.views.transactions = function (root) {
       if (cardWrap) cardWrap.style.display = isTransfer ? "none" : "";
       fromWrap.style.display = isTransfer ? "" : "none";
       toWrap.style.display = isTransfer ? "" : "none";
+      showStudent();
     }
 
     typeSelect.addEventListener("change", () => {
       applyTypeVisibility();
       refreshCategoryOptions(typeSelect.value === "income" ? "income" : "expense");
+      showStudent();
     });
 
     function loadForEdit(t) {
@@ -296,7 +306,9 @@ PF.views.transactions = function (root) {
         accountSelect.value = t.accountId;
         refreshCategoryOptions(t.type === "income" ? "income" : "expense", t.categoryId);
         cardSelect.value = t.cardId || "";
+        if (picker) { const s = PF.tutoring.studentOf(t); picker.set(s ? s.id : ""); }
       }
+      showStudent();
       titleEl.textContent = "עריכת תנועה";
       submitBtn.textContent = "עדכן תנועה";
       cancelBtn.style.display = "";
@@ -313,6 +325,8 @@ PF.views.transactions = function (root) {
       payeeInput.value = "";
       commentInput.value = "";
       cardSelect.value = "";
+      if (picker) picker.set("");
+      showStudent();
       titleEl.textContent = "הוספת תנועה";
       submitBtn.textContent = "שמור תנועה";
       cancelBtn.style.display = "none";
@@ -331,7 +345,7 @@ PF.views.transactions = function (root) {
       ]),
       h("div", { class: "row" }, [
         h("div", { class: "field" }, [h("label", {}, ["תיאור"]), payeeInput]),
-        accountWrap, categoryWrap, cardWrap, fromWrap, toWrap
+        accountWrap, categoryWrap, studentWrap, cardWrap, fromWrap, toWrap
       ]),
       h("div", { class: "row" }, [h("div", { class: "field" }, [h("label", {}, ["הערה"]), commentInput])]),
       h("div", { class: "row", style: "flex:0 0 auto" }, [submitBtn, cancelBtn])
@@ -351,15 +365,21 @@ PF.views.transactions = function (root) {
       } else {
         patch = { ...base, accountId: accountSelect.value, categoryId: categoryPicker.getValue() || null, cardId: cardSelect.value || null, fromAccountId: undefined, toAccountId: undefined };
       }
+      const student = isTutoring() ? picker.resolve() : null;
+      // The student's name is a fine description when none was typed.
+      if (student && !patch.payee) patch.payee = student.name;
+      let row;
       if (editingId) {
         PF.transactions.update(editingId, patch);
         PF.transactions.setComment(editingId, commentInput.value);
+        row = { id: editingId };
         PF.ui.toast("התנועה עודכנה");
       } else {
-        const added = PF.transactions.add(patch);
-        PF.transactions.setComment(added.id, commentInput.value);
+        row = PF.transactions.add(patch);
+        PF.transactions.setComment(row.id, commentInput.value);
         PF.ui.toast("התנועה נשמרה");
       }
+      if (student) PF.tutoring.assign([row], student.id);
       resetForm();
       PF.app.render();
     }

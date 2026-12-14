@@ -140,6 +140,39 @@ PF.ui = (function () {
     };
   }
 
+  // A student <select> with "+ תלמיד/ה חדש/ה" (js/tutoring.js). Nothing is
+  // created until resolve() is called, so a half-filled form leaves no
+  // student behind. `newName` preselects "new" with that name.
+  function studentPicker(selectedId, onChange, opts) {
+    const NEW_VALUE = "__new__";
+    const newName = (opts && opts.newName) || "";
+    const select = h("select", {});
+    const input = h("input", { type: "text", placeholder: "שם התלמיד/ה", value: newName, style: "margin-top:4px; width:100%" });
+    const wrap = h("div", {}, [select, input]);
+    function set(id, isNew) {
+      select.innerHTML = "";
+      select.appendChild(h("option", { value: "" }, ["בחרו תלמיד/ה"]));
+      PF.tutoring.all().forEach(s => select.appendChild(h("option", { value: s.id }, [s.name])));
+      select.appendChild(h("option", { value: NEW_VALUE }, ["+ תלמיד/ה חדש/ה..."]));
+      select.value = isNew ? NEW_VALUE : id || "";
+      input.style.display = isNew ? "" : "none";
+    }
+    set(selectedId, !selectedId && !!newName);
+    select.addEventListener("change", () => {
+      const isNew = select.value === NEW_VALUE;
+      input.style.display = isNew ? "" : "none";
+      if (isNew) input.focus();
+      if (onChange) onChange(isNew ? "" : select.value);
+    });
+    return {
+      el: wrap,
+      getValue: () => (select.value === NEW_VALUE ? "" : select.value),
+      newName: () => (select.value === NEW_VALUE ? input.value.trim() : ""),
+      resolve: () => (select.value === NEW_VALUE ? PF.tutoring.add(input.value) : PF.tutoring.byId(select.value)),
+      set: id => { input.value = ""; set(id, false); }
+    };
+  }
+
   // A plain object backed by localStorage under `key`, seeded from
   // `defaults` then overwritten by whatever was saved last time (browser-only
   // UI state - which filters/sort/grouping you last had open - never written
@@ -159,5 +192,5 @@ PF.ui = (function () {
     return { state, save };
   }
 
-  return { h, money, todayStr, toast, comment, accountOptions, categoryOptions, cardOptions, categoryPicker, persistentObject };
+  return { h, money, todayStr, toast, comment, accountOptions, categoryOptions, cardOptions, categoryPicker, studentPicker, persistentObject };
 })();

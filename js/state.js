@@ -137,6 +137,7 @@ function migrate(data) {
   data.importProfiles = data.importProfiles || [];
   data.payeeRules = data.payeeRules || {};
   data.loans = data.loans || [];
+  data.students = data.students || []; // { id, name, aliases, rate, phone, notes, active } — see js/tutoring.js
   data.dismissedDuplicatePairs = data.dismissedDuplicatePairs || [];
   data.categoryAliases = data.categoryAliases || {};
 

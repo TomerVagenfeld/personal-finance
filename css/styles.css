@@ -625,3 +625,23 @@ body.joint nav#main-nav { background: linear-gradient(180deg, #13282e 0%, #1b3a4
 .j-transfer .j-day { width: auto; display: inline-block; padding: 2px 6px; font-size: 13px; margin: 0; }
 .j-transfer .j-why { margin-top: 12px; max-width: 420px; }
 
+/* ---- private tutoring ---------------------------------------------------- */
+.tut-row { flex-wrap: wrap; align-items: flex-start; }
+.tut-row > * { min-width: 140px; }
+.tut-row input, .tut-row select { width: 100%; min-width: 0; }
+.tut-note { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; background: #fff7ea; font-size: 13px; }
+.tut-chart { height: 260px; }
+.tut-group { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 0; border-top: 1px solid var(--border); }
+.tut-grow { flex: 1 1 200px; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; }
+.tut-group .tut-grow { display: block; }
+.tut-new { display: flex; gap: 8px; margin-bottom: 8px; }
+.tut-new input { flex: 1 1 auto; min-width: 0; }
+.tut-new button { flex: 0 0 auto; white-space: nowrap; }
+.tut-entry { border-top: 1px solid var(--border); }
+button.tut-student { display: flex; align-items: center; gap: 12px; width: 100%; padding: 11px 4px; border: 0; background: transparent; text-align: right; color: var(--text); cursor: pointer; }
+button.tut-student:hover { background: var(--accent-soft); }
+.tut-student .sim-note { font-size: 12px; margin: 0; }
+.tut-student.off { opacity: 0.6; }
+.tut-figures { display: flex; flex-direction: column; align-items: flex-end; flex: 0 0 auto; }
+.tut-details { padding: 12px; background: #fcf8f7; border-radius: var(--radius-sm); margin-bottom: 10px; }
+.tut-aliases, .tut-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 10px; }

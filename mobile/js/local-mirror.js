@@ -19,8 +19,8 @@ PF.localMirror = (function () {
       }
     },
 
-    save({ accounts, categories, cards, driveFileId, syncedAt }) {
-      const snapshot = { accounts, categories, cards, driveFileId, syncedAt: syncedAt || new Date().toISOString() };
+    save({ accounts, categories, cards, students, driveFileId, syncedAt }) {
+      const snapshot = { accounts, categories, cards, students, driveFileId, syncedAt: syncedAt || new Date().toISOString() };
       try { localStorage.setItem(KEY, JSON.stringify(snapshot)); } catch (e) { /* storage full/unavailable — non-fatal */ }
       return snapshot;
     },
@@ -34,6 +34,7 @@ PF.localMirror = (function () {
         accounts: (mirror && mirror.accounts) || [],
         categories: (mirror && mirror.categories) || [],
         cards: (mirror && mirror.cards) || [],
+        students: (mirror && mirror.students) || [],
         transactions: [],
         loans: [],
         importProfiles: [],

@@ -53,12 +53,14 @@ PF.sync = (function () {
           // data just fetched. Resolving by name here is idempotent:
           // PF.categories.add() returns the existing category if one by
           // that name/kind already exists, or creates it if not.
-          const { categoryName, categoryKind, ...txn } = rec.txn;
+          // A student is carried by name for the same reason.
+          const { categoryName, categoryKind, studentName, ...txn } = rec.txn;
           if (categoryName) {
             const cat = PF.categories.findByName(categoryName, categoryKind) || PF.categories.add(categoryName, categoryKind);
             txn.categoryId = cat.id;
           }
-          PF.transactions.add({ ...txn, source: "mobile" });
+          const row = PF.transactions.add({ ...txn, source: "mobile" });
+          if (studentName) PF.tutoring.assign([row], PF.tutoring.add(studentName).id);
         } catch (e) {
           failedIds.add(rec.localId);
           await PF.pendingQueue.markStatus(rec.localId, "failed", String(e && e.message || e));
@@ -82,6 +84,7 @@ PF.sync = (function () {
         accounts: PF.store.data.accounts,
         categories: PF.store.data.categories,
         cards: PF.store.data.cards,
+        students: PF.store.data.students,
         driveFileId: cfg.driveFileId,
         syncedAt: new Date().toISOString()
       });

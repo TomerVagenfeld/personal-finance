@@ -109,13 +109,19 @@ PF.mobileApp = (function () {
       if (cardWrap) cardWrap.style.display = isTransfer ? "none" : "";
       transferWrap.style.display = isTransfer ? "" : "none";
       if (!isTransfer) categoryPicker.setKind(t, "");
+      showStudent();
     }
 
     const dateInput = h("input", { type: "date", value: PF.ui.todayStr() });
     const amountInput = h("input", { type: "number", step: "0.01", placeholder: "0.00" });
     const payeeInput = h("input", { type: "text", placeholder: "תיאור / בית עסק" });
     const accountSelect = h("select", {}, PF.ui.accountOptions());
-    const categoryPicker = PF.ui.categoryPicker("expense", null, () => {}, "ללא קטגוריה");
+    const categoryPicker = PF.ui.categoryPicker("expense", null, () => showStudent(), "ללא קטגוריה");
+    // Which student paid, once the category is tutoring.
+    const studentPicker = PF.ui.studentPicker(null);
+    const studentWrap = h("div", { class: "field", style: "display:none" }, [h("label", {}, ["תלמיד/ה"]), studentPicker.el]);
+    const isTutoring = () => typeState.value === "income" && !!categoryPicker.getValue() && categoryPicker.getValue() === PF.tutoring.categoryId();
+    function showStudent() { studentWrap.style.display = isTutoring() ? "" : "none"; }
     const cards = PF.cards.all();
     const cardSelect = cards.length ? h("select", {}, [h("option", { value: "" }, ["ללא כרטיס"]), ...PF.ui.cardOptions()]) : null;
     const fromSelect = h("select", {}, PF.ui.accountOptions());
@@ -159,10 +165,13 @@ PF.mobileApp = (function () {
         if (!accountId) { toast("אין חשבונות זמינים - יש לסנכרן קודם"); return; }
         const chosenCatId = categoryPicker.getValue();
         const chosenCat = chosenCatId ? PF.categories.byId(chosenCatId) : null;
+        const known = isTutoring() ? PF.tutoring.byId(studentPicker.getValue()) : null;
+        const studentName = isTutoring() ? (known ? known.name : studentPicker.newName()) : "";
         txn = {
           date: dateInput.value || PF.ui.todayStr(),
           amount, type: typeState.value,
-          payee: payeeInput.value.trim(),
+          payee: payeeInput.value.trim() || studentName,
+          studentName: studentName || null,
           accountId,
           // Stored by name/kind (not the possibly-offline-only id) so a
           // brand-new category typed in while offline resolves correctly
@@ -178,6 +187,7 @@ PF.mobileApp = (function () {
       toast("נשמר - ימתין לסנכרון");
       amountInput.value = "";
       payeeInput.value = "";
+      studentPicker.set("");
       dateInput.value = PF.ui.todayStr();
       refreshQueueBadge();
       PF.sync.run({ interactive: false });
@@ -208,7 +218,7 @@ PF.mobileApp = (function () {
       h("div", { class: "field" }, [h("label", {}, ["תאריך"]), dateInput]),
       h("div", { class: "field" }, [h("label", {}, ["סכום"]), amountInput]),
       h("div", { class: "field" }, [h("label", {}, ["תיאור"]), payeeInput]),
-      accountWrap, categoryWrap, cardWrap, transferWrap,
+      accountWrap, categoryWrap, studentWrap, cardWrap, transferWrap,
       submitBtn
     ]));
     container.appendChild(h("div", { class: "card" }, [
