@@ -80,10 +80,10 @@ PF.simulate = (function () {
     return diff >= 0 && (!it.durationMonths || diff < it.durationMonths);
   }
 
-  // `count` evenly-spaced days within a month, e.g. 4 -> [6, 11, 17, 22].
+  // `count` evenly-spaced days within a month, e.g. 4 -> [4, 11, 19, 26].
   function spreadDays(count) {
     const days = [];
-    for (let i = 0; i < count; i++) days.push(Math.max(1, Math.round((i + 1) * 28 / (count + 1))));
+    for (let i = 0; i < count; i++) days.push(Math.max(1, Math.round((i + 0.5) * 30 / count)));
     return days;
   }
 
@@ -425,8 +425,8 @@ PF.simulate = (function () {
     const tutorCat = catByName("שיעורים פרטיים", "income");
     const tutorRows = tutorCat ? data.transactions.filter(t => t.type === "income" && t.categoryId === tutorCat.id && !isAdjustment(t) &&
       t.date > addDays(H.today, -WINDOW_DAYS) && t.date <= H.today) : [];
-    // One monthly row for all tutoring (cash + Bit), at the average monthly
-    // rate. Days before the first logged lesson are missing data, not days
+    // One row for all tutoring (cash + Bit), at the average monthly rate,
+    // paid in weekly parts: the money trickles in, it doesn't land at once. Days before the first logged lesson are missing data, not days
     // without lessons, so the average only counts days since then; each
     // 30-day block with at least 10 covered days gives a low/high month.
     const recentTutor = tutorRows.some(t => t.date > addDays(H.today, -30));
@@ -448,15 +448,15 @@ PF.simulate = (function () {
       const range = blocks.length > 1 ? { lo: Math.min(...blocks), hi: Math.max(...blocks) } : null;
       push({
         key: "inc|tutoring", kind: "income", type: "income", label: "שיעורים פרטיים (מזומן + Bit)",
-        amount: round2(monthly), day: 28, accountId: accs[0][0], categoryId: tutorCat.id,
+        amount: round2(monthly), day: 28, occurrencesPerMonth: 4, accountId: accs[0][0], categoryId: tutorCat.id,
         spread: range ? spreadOf(range, monthly) : null,
-        note: `ממוצע חודשי מאז ${shortDate(first)} (${tutorRows.length} תשלומים, ${split}); נרשם כסכום אחד בסוף החודש ל${shortAccountName(accs[0][0])}` +
+        note: `ממוצע חודשי מאז ${shortDate(first)} (${tutorRows.length} תשלומים, ${split}); מחולק ל-4 תשלומים לאורך החודש, ל${shortAccountName(accs[0][0])}` +
           (range ? `. בין ${money(range.lo)} ל-${money(range.hi)} בחודש` : "")
       });
     } else {
       const cash = data.accounts.find(a => a.type === "cash") || bank;
       push({ key: "inc|tutoring", kind: "income", type: "income", label: "שיעורים פרטיים (מזומן + Bit)", amount: 1000, day: 28,
-        accountId: cash.id, categoryId: tutorCat && tutorCat.id, spread: [0.5, 1.5],
+        occurrencesPerMonth: 4, accountId: cash.id, categoryId: tutorCat && tutorCat.id, spread: [0.5, 1.5],
         note: "הערכה — אין שיעורים ב-30 הימים האחרונים" });
     }
     } // personal income
