@@ -229,14 +229,18 @@ PF.simulate = (function () {
     const settlements = data.transactions.filter(t => t.cardSettlement && t.fromAccountId && t.date > addDays(today, -100) && t.date <= today);
     const settleFixed = [];
     const byPayee = {};
-    settlements.filter(t => !/כאל/.test(t.payee || "")).forEach(t => { (byPayee[t.payee] = byPayee[t.payee] || []).push(t); });
+    // Banks write it "כאל" or 'כא"ל' (Mizrahi): missing the quoted form made
+    // Cal's ordinary monthly bill look like an extra fixed charge, on top of
+    // the card purchases already forecast.
+    const isCal = t => /כאל/.test((t.payee || "").replace(/["'״׳]/g, ""));
+    settlements.filter(t => !isCal(t)).forEach(t => { (byPayee[t.payee] = byPayee[t.payee] || []).push(t); });
     Object.entries(byPayee).forEach(([payee, rows]) => {
       const last = rows.slice().sort((a, b) => (a.date < b.date ? 1 : -1))[0];
       settleFixed.push({ key: "settle|" + payee, label: `חיוב ${payee}`, accountId: last.fromAccountId, lastDate: last.date,
         amount: round2(rows.reduce((s, t) => s + t.amount, 0) / rows.length), day: Number(last.date.slice(8, 10)), count: rows.length });
     });
     const byAmount = {};
-    settlements.filter(t => /כאל/.test(t.payee || "")).forEach(t => { (byAmount[t.amount.toFixed(2)] = byAmount[t.amount.toFixed(2)] || []).push(t); });
+    settlements.filter(isCal).forEach(t => { (byAmount[t.amount.toFixed(2)] = byAmount[t.amount.toFixed(2)] || []).push(t); });
     Object.entries(byAmount).forEach(([amt, rows]) => {
       if (new Set(rows.map(t => t.date.slice(0, 7))).size < 2) return;
       const last = rows.slice().sort((a, b) => (a.date < b.date ? 1 : -1))[0];
