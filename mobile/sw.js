@@ -1,7 +1,7 @@
 // Bump this on every deploy of mobile/js/* or the shared js/* files it
 // loads — there's no build step to hash filenames automatically, so this is
 // the one manual step that busts the cache.
-const SHELL_CACHE = "pf-mobile-shell-v14";
+const SHELL_CACHE = "pf-mobile-shell-v15";
 
 const PRECACHE_URLS = [
   "./index.html",
@@ -30,7 +30,12 @@ const PRECACHE_URLS = [
 
 self.addEventListener("install", event => {
   event.waitUntil(
-    caches.open(SHELL_CACHE).then(cache => cache.addAll(PRECACHE_URLS)).then(() => self.skipWaiting())
+    // "reload" skips the browser's own cache: GitHub Pages lets files be kept
+    // for 10 minutes, so a plain fetch could store the previous version here
+    // for good.
+    caches.open(SHELL_CACHE)
+      .then(cache => cache.addAll(PRECACHE_URLS.map(url => new Request(url, { cache: "reload" }))))
+      .then(() => self.skipWaiting())
   );
 });
 

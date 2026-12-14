@@ -259,16 +259,44 @@ PF.mobileApp = (function () {
       mirror && mirror.syncedAt ? h("p", { style: "font-size:12px; color:var(--muted); text-align:center; margin:8px 0 0" }, [
         "סונכרן לאחרונה: " + new Date(mirror.syncedAt).toLocaleString("he-IL")
       ]) : null,
-      settingsLink
+      settingsLink,
+      versionLine()
     ]));
 
     return container;
   }
 
+  // Which version this phone is running, so an update can be checked.
+  function versionLine() {
+    const el = h("p", { style: "font-size:11px; color:var(--muted); text-align:center; margin:8px 0 0" });
+    if (window.caches) caches.keys().then(keys => {
+      const versions = keys.map(k => Number((/^pf-mobile-shell-v(\d+)$/.exec(k) || [])[1] || 0));
+      const v = Math.max(0, ...versions);
+      if (v) el.textContent = "גרסה " + v;
+    }).catch(() => {});
+    return el;
+  }
+
+  // The app is served from a saved copy. When a newer one has been saved,
+  // load it right away rather than on the next open — unless something is
+  // half typed.
+  function keepUpToDate() {
+    const sw = navigator.serviceWorker;
+    let updating = !!sw.controller; // not on the very first install
+    sw.addEventListener("controllerchange", () => {
+      const typed = [...document.querySelectorAll("input[type=number], input[type=text]")].some(i => i.value);
+      if (updating && !typed) { updating = false; location.reload(); }
+    });
+    sw.register("sw.js", { updateViaCache: "none" }).then(reg => {
+      // An app left open in the background only looks again if asked.
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible") reg.update().catch(() => {});
+      });
+    }).catch(() => {});
+  }
+
   function init() {
-    if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("sw.js").catch(() => {});
-    }
+    if ("serviceWorker" in navigator) keepUpToDate();
     render();
     window.addEventListener("online", () => PF.sync.run({ interactive: false }));
     document.addEventListener("visibilitychange", () => {
