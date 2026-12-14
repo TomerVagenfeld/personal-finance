@@ -168,6 +168,7 @@ PF.ui = (function () {
       el: wrap,
       getValue: () => (select.value === NEW_VALUE ? "" : select.value),
       newName: () => (select.value === NEW_VALUE ? input.value.trim() : ""),
+      isNew: () => select.value === NEW_VALUE,
       resolve: () => (select.value === NEW_VALUE ? PF.tutoring.add(input.value) : PF.tutoring.byId(select.value)),
       set: id => { input.value = ""; set(id, false); }
     };

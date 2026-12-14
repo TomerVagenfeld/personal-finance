@@ -102,7 +102,9 @@ PF.sync = (function () {
       return lastStatus;
     } finally {
       syncing = false;
-      PF.store.data = null; // don't keep the full dataset resident between syncs
+      // Don't keep the full dataset resident between syncs, but leave the
+      // form's lists in place: it reads accounts and categories from here.
+      PF.store.data = PF.localMirror.toStoreData();
     }
   }
 

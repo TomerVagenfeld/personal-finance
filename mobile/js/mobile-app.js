@@ -87,6 +87,8 @@ PF.mobileApp = (function () {
     const statusEl = h("p", { class: "status-banner", style: "display:none" });
     const queueBadge = h("span", { class: "queue-badge", style: "display:none" });
 
+    // Set once the student picker exists; the status is drawn before that.
+    let refreshStudents = () => {};
     PF.sync.onStatusChange(status => renderStatus(status));
     renderStatus(PF.sync.getStatus());
     refreshQueueBadge();
@@ -116,12 +118,20 @@ PF.mobileApp = (function () {
     const amountInput = h("input", { type: "number", step: "0.01", placeholder: "0.00" });
     const payeeInput = h("input", { type: "text", placeholder: "תיאור / בית עסק" });
     const accountSelect = h("select", {}, PF.ui.accountOptions());
-    const categoryPicker = PF.ui.categoryPicker("expense", null, () => showStudent(), "ללא קטגוריה");
-    // Which student paid, once the category is tutoring.
-    const studentPicker = PF.ui.studentPicker(null);
+    // Which student paid: offered on every income. Picking one files it under
+    // tutoring; picking another category drops the student.
+    const categoryPicker = PF.ui.categoryPicker("expense", null, id => {
+      if (id !== PF.tutoring.categoryId()) studentPicker.set("");
+    }, "ללא קטגוריה");
+    const studentPicker = PF.ui.studentPicker(null, id => {
+      if (!id && !studentPicker.isNew()) return;
+      categoryPicker.setKind("income", PF.tutoring.categoryId());
+      const student = id && PF.tutoring.byId(id);
+      if (student && student.rate && !amountInput.value) amountInput.value = student.rate;
+    });
     const studentWrap = h("div", { class: "field", style: "display:none" }, [h("label", {}, ["תלמיד/ה"]), studentPicker.el]);
-    const isTutoring = () => typeState.value === "income" && !!categoryPicker.getValue() && categoryPicker.getValue() === PF.tutoring.categoryId();
-    function showStudent() { studentWrap.style.display = isTutoring() ? "" : "none"; }
+    function showStudent() { studentWrap.style.display = typeState.value === "income" ? "" : "none"; }
+    refreshStudents = () => { if (!studentPicker.isNew()) studentPicker.set(studentPicker.getValue()); };
     const cards = PF.cards.all();
     const cardSelect = cards.length ? h("select", {}, [h("option", { value: "" }, ["ללא כרטיס"]), ...PF.ui.cardOptions()]) : null;
     const fromSelect = h("select", {}, PF.ui.accountOptions());
@@ -165,8 +175,10 @@ PF.mobileApp = (function () {
         if (!accountId) { toast("אין חשבונות זמינים - יש לסנכרן קודם"); return; }
         const chosenCatId = categoryPicker.getValue();
         const chosenCat = chosenCatId ? PF.categories.byId(chosenCatId) : null;
-        const known = isTutoring() ? PF.tutoring.byId(studentPicker.getValue()) : null;
-        const studentName = isTutoring() ? (known ? known.name : studentPicker.newName()) : "";
+        const income = typeState.value === "income";
+        const known = income ? PF.tutoring.byId(studentPicker.getValue()) : null;
+        const studentName = income ? (known ? known.name : studentPicker.newName()) : "";
+        if (income && studentPicker.isNew() && !studentName) { toast("יש להזין שם תלמיד/ה"); return; }
         txn = {
           date: dateInput.value || PF.ui.todayStr(),
           amount, type: typeState.value,
@@ -200,6 +212,8 @@ PF.mobileApp = (function () {
     }
 
     function renderStatus(status) {
+      // A sync may bring students added on the computer.
+      if (status && status.state === "done") refreshStudents();
       if (!status || status.state === "idle") { statusEl.style.display = "none"; return; }
       const labels = {
         syncing: "syncing", error: "error", done: "done",
