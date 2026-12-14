@@ -102,7 +102,6 @@ PF.mobileApp = (function () {
     transferBtn.addEventListener("click", () => setType("transfer"));
     function setType(t) {
       typeState.value = t;
-      if (t !== "income") restoreAccount();
       incomeBtn.classList.toggle("active", t === "income");
       expenseBtn.classList.toggle("active", t === "expense");
       transferBtn.classList.toggle("active", t === "transfer");
@@ -118,28 +117,19 @@ PF.mobileApp = (function () {
     const dateInput = h("input", { type: "date", value: PF.ui.todayStr() });
     const amountInput = h("input", { type: "number", step: "0.01", placeholder: "0.00" });
     const payeeInput = h("input", { type: "text", placeholder: "תיאור / בית עסק" });
-    const accountSelect = h("select", {}, PF.ui.accountOptions());
+    // Cash is what gets typed in by hand; cards and the bank arrive by import.
+    const cashId = (PF.accounts.all().find(a => a.type === "cash") || {}).id;
+    const accountSelect = h("select", {}, PF.ui.accountOptions(cashId));
     // Which student paid: offered on every income. Picking one files it under
     // tutoring; picking another category drops the student.
     const categoryPicker = PF.ui.categoryPicker("expense", null, id => {
       if (id !== PF.tutoring.categoryId()) studentPicker.set("");
     }, "ללא קטגוריה");
-    // Lessons are usually paid in cash, so picking a student moves the account
-    // there (Bit stays if already chosen). The previous account comes back
-    // after saving or on another type, so an expense isn't logged as cash.
-    let accountBefore = null;
+    // A lesson is paid in cash or Bit, so picking a student leaves the bank.
     function useCash() {
       const chosen = PF.accounts.all().find(a => a.id === accountSelect.value);
-      const cash = PF.accounts.all().find(a => a.type === "cash");
-      if (!cash || (chosen && (chosen.type === "cash" || chosen.type === "bit"))) return;
-      accountBefore = accountSelect.value;
-      accountSelect.value = cash.id;
+      if (cashId && !(chosen && (chosen.type === "cash" || chosen.type === "bit"))) accountSelect.value = cashId;
     }
-    function restoreAccount() {
-      if (accountBefore) accountSelect.value = accountBefore;
-      accountBefore = null;
-    }
-    accountSelect.addEventListener("change", () => { accountBefore = null; });
     const studentPicker = PF.ui.studentPicker(null, id => {
       if (!id && !studentPicker.isNew()) return;
       useCash();
@@ -150,6 +140,10 @@ PF.mobileApp = (function () {
     const studentWrap = h("div", { class: "field", style: "display:none" }, [h("label", {}, ["תלמיד/ה"]), studentPicker.el]);
     function showStudent() { studentWrap.style.display = typeState.value === "income" ? "" : "none"; }
     refreshStudents = () => { if (!studentPicker.isNew()) studentPicker.set(studentPicker.getValue()); };
+    payeeInput.addEventListener("change", () => {
+      const student = typeState.value === "income" ? PF.tutoring.byName(payeeInput.value) : null;
+      if (student) studentPicker.choose(student.id);
+    });
     const cards = PF.cards.all();
     const cardSelect = cards.length ? h("select", {}, [h("option", { value: "" }, ["ללא כרטיס"]), ...PF.ui.cardOptions()]) : null;
     const fromSelect = h("select", {}, PF.ui.accountOptions());
@@ -218,7 +212,7 @@ PF.mobileApp = (function () {
       amountInput.value = "";
       payeeInput.value = "";
       studentPicker.set("");
-      restoreAccount();
+      if (cashId) accountSelect.value = cashId;
       dateInput.value = PF.ui.todayStr();
       refreshQueueBadge();
       PF.sync.run({ interactive: false });

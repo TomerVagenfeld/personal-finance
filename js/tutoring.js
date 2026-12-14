@@ -117,6 +117,11 @@ PF.tutoring = (function () {
     PF.store.touch();
   }
 
+  // An unfiled income whose payer is a known student goes under tutoring.
+  function categorize(row) {
+    if (row.type === "income" && !row.categoryId && !isAdjustment(row) && studentOf(row)) row.categoryId = ensureCategory();
+  }
+
   // Put a payment on a student (or NONE), remembering the payer's name so the
   // next one from them is matched by itself.
   function assign(rows, studentId) {
@@ -131,6 +136,8 @@ PF.tutoring = (function () {
         addAlias(student, t.payee);
       }
     });
+    // The name just learned may match other rows still without a category.
+    if (student) data().transactions.forEach(categorize);
     PF.store.touch();
   }
 
@@ -241,7 +248,7 @@ PF.tutoring = (function () {
 
   return {
     CATEGORY, NONE, norm, all, byId, byName, add, update, remove, merge, removeAlias,
-    categoryId, studentOf, isLesson, lessons, rowsOf, isEstimate, confirm, assign, unassigned,
+    categoryId, categorize, studentOf, isLesson, lessons, rowsOf, isEstimate, confirm, assign, unassigned,
     studentStats, weeks, summary
   };
 })();

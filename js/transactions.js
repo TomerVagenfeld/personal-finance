@@ -48,6 +48,7 @@ PF.transactions = {
     };
     const installment = parseInstallment(full.notes);
     if (installment) { full.installmentIndex = installment.index; full.installmentTotal = installment.total; }
+    if (PF.tutoring) PF.tutoring.categorize(full);
     full.importHash = full.importHash || PF.transactions.hash(full);
     PF.store.data.transactions.push(full);
     if (full.payee && full.categoryId) PF.payeeRules.learn(full.payee, full.categoryId);
@@ -84,6 +85,7 @@ PF.transactions = {
       const full = { id: PF.uid(), source: "import", notes: "", payee: "", categoryId: null, ...t };
       const installment = parseInstallment(full.notes);
       if (installment) { full.installmentIndex = installment.index; full.installmentTotal = installment.total; }
+      if (PF.tutoring) PF.tutoring.categorize(full);
       full.importHash = full.importHash || PF.transactions.hash(full);
       PF.store.data.transactions.push(full);
     }

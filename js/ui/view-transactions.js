@@ -261,6 +261,13 @@ PF.views.transactions = function (root) {
     const isTutoring = () => !!picker && typeSelect.value === "income" && !!categoryPicker.getValue() && categoryPicker.getValue() === PF.tutoring.categoryId();
     const showStudent = () => { if (studentWrap) studentWrap.style.display = isTutoring() ? "" : "none"; };
     categoryWrap.addEventListener("change", showStudent);
+    payeeInput.addEventListener("change", () => {
+      const student = picker && typeSelect.value === "income" ? PF.tutoring.byName(payeeInput.value) : null;
+      if (!student) return;
+      categoryPicker.setKind("income", PF.tutoring.categoryId());
+      picker.set(student.id);
+      showStudent();
+    });
     const fromWrap = h("div", { class: "field", style: "display:none" }, [h("label", {}, ["מחשבון"]), fromSelect]);
     const toWrap = h("div", { class: "field", style: "display:none" }, [h("label", {}, ["לחשבון"]), toSelect]);
 

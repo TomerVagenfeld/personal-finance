@@ -170,7 +170,9 @@ PF.ui = (function () {
       newName: () => (select.value === NEW_VALUE ? input.value.trim() : ""),
       isNew: () => select.value === NEW_VALUE,
       resolve: () => (select.value === NEW_VALUE ? PF.tutoring.add(input.value) : PF.tutoring.byId(select.value)),
-      set: id => { input.value = ""; set(id, false); }
+      set: id => { input.value = ""; set(id, false); },
+      // As if picked by hand.
+      choose: id => { input.value = ""; set(id, false); if (onChange) onChange(id); }
     };
   }
 

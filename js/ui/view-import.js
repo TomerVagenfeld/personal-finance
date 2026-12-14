@@ -298,6 +298,9 @@ PF.views.import = function (root) {
       const loanCat = PF.categories.findByName("הלוואה", "expense") || PF.categories.add("הלוואה", "expense");
       return loanCat.id;
     }
+    if (row.type === "income" && PF.tutoring && PF.tutoring.byName(row.payee)) {
+      return (PF.categories.findByName(PF.tutoring.CATEGORY, "income") || PF.categories.add(PF.tutoring.CATEGORY, "income")).id;
+    }
     if (row.categoryNameSuggestion) {
       const kind = row.type === "income" ? "income" : "expense";
       // findByNameOrAlias, not findByName — the card issuer's own category
