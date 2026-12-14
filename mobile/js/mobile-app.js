@@ -102,6 +102,7 @@ PF.mobileApp = (function () {
     transferBtn.addEventListener("click", () => setType("transfer"));
     function setType(t) {
       typeState.value = t;
+      if (t !== "income") restoreAccount();
       incomeBtn.classList.toggle("active", t === "income");
       expenseBtn.classList.toggle("active", t === "expense");
       transferBtn.classList.toggle("active", t === "transfer");
@@ -123,8 +124,25 @@ PF.mobileApp = (function () {
     const categoryPicker = PF.ui.categoryPicker("expense", null, id => {
       if (id !== PF.tutoring.categoryId()) studentPicker.set("");
     }, "ללא קטגוריה");
+    // Lessons are usually paid in cash, so picking a student moves the account
+    // there (Bit stays if already chosen). The previous account comes back
+    // after saving or on another type, so an expense isn't logged as cash.
+    let accountBefore = null;
+    function useCash() {
+      const chosen = PF.accounts.all().find(a => a.id === accountSelect.value);
+      const cash = PF.accounts.all().find(a => a.type === "cash");
+      if (!cash || (chosen && (chosen.type === "cash" || chosen.type === "bit"))) return;
+      accountBefore = accountSelect.value;
+      accountSelect.value = cash.id;
+    }
+    function restoreAccount() {
+      if (accountBefore) accountSelect.value = accountBefore;
+      accountBefore = null;
+    }
+    accountSelect.addEventListener("change", () => { accountBefore = null; });
     const studentPicker = PF.ui.studentPicker(null, id => {
       if (!id && !studentPicker.isNew()) return;
+      useCash();
       categoryPicker.setKind("income", PF.tutoring.categoryId());
       const student = id && PF.tutoring.byId(id);
       if (student && student.rate && !amountInput.value) amountInput.value = student.rate;
@@ -200,6 +218,7 @@ PF.mobileApp = (function () {
       amountInput.value = "";
       payeeInput.value = "";
       studentPicker.set("");
+      restoreAccount();
       dateInput.value = PF.ui.todayStr();
       refreshQueueBadge();
       PF.sync.run({ interactive: false });
